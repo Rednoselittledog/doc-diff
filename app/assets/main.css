@@ -1,0 +1,81 @@
+/* Document-viewer styles. App chrome comes from shadcn-vue + Tailwind (tailwind.css). */
+:root {
+  /* Explicit: pdf_viewer.css follows the OS scheme, which gave dark scrollbars in the light theme. */
+  color-scheme: light;
+  --del-bg: rgba(255, 129, 130, 0.5);
+  --ins-bg: rgba(46, 160, 67, 0.4);
+  --mirror-bg: rgba(9, 105, 218, 0.3);
+  --desk: oklch(0.93 0.009 264); /* surface the paper pages sit on */
+  --paper-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+.dark {
+  color-scheme: dark;
+  --mirror-bg: rgba(68, 147, 248, 0.45);
+  --desk: var(--muted);
+  --paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+
+.doc-body {
+  position: relative;
+  overflow: auto;
+  height: calc(100vh - var(--chrome, 19rem)); /* --chrome: space taken by header + settings card */
+  transition: height 0.2s ease-out;
+  min-height: 420px;
+  background: var(--desk);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--muted-foreground) 45%, transparent) transparent;
+}
+.empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+/* Pages stay paper-white in both themes: that's what the real document looks like. */
+.doc-body .docx-wrapper { background: transparent; padding: 16px; align-items: safe center; } /* safe: wide pages stay scrollable */
+.doc-body .docx-wrapper > section.docx { box-shadow: var(--paper-shadow); border-radius: 2px; }
+.pdf-page canvas { display: block; }
+.pdf-page { position: relative; margin: 16px auto; background: #fff; box-shadow: var(--paper-shadow); }
+.txt-page { white-space: pre-wrap; margin: 16px; padding: 24px; background: #fff; color: #1f2328; font-family: ui-monospace, monospace; font-size: 13px; }
+
+/* ---- highlight modes ---- */
+.pane mark { background: none; color: inherit; }
+.mode-del mark.del, .mode-diff mark.del { background: var(--del-bg); }
+.mode-diff mark.ins, .mode-add mark.ins { background: var(--ins-bg); }
+.pane mark.ghost { display: none; }
+.mode-diff mark.ghost { display: inline; margin-right: 0.25em; }
+mark.ghost { user-select: none; } /* deleted text is display-only: copying the new doc never includes it */
+
+/* Sync selection: the other side's matching text (CSS Custom Highlight API, not part of the DOM/selection). */
+::highlight(mirror) { background-color: var(--mirror-bg); }
+
+/* PDF: text sits transparent over the canvas; a deletion can't reflow it, so show a red caret (hover for text). */
+.textLayer mark { color: transparent; }
+.mode-diff .textLayer mark.ghost {
+  display: inline-block; width: 3px; height: 1em; vertical-align: text-bottom;
+  overflow: hidden; background: var(--destructive);
+}
+
+/* Collapsible file pickers: slide using the height Reka measures for us. */
+.collapse-anim { overflow: hidden; }
+.collapse-anim[data-state="open"] { animation: slide-down 0.2s ease-out; }
+.collapse-anim[data-state="closed"] { animation: slide-up 0.2s ease-out; }
+@keyframes slide-down { from { height: 0; } to { height: var(--reka-collapsible-content-height); } }
+@keyframes slide-up { from { height: var(--reka-collapsible-content-height); } to { height: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .collapse-anim[data-state] { animation: none; }
+  .doc-body { transition: none; }
+}
+
+/* Legend swatches */
+.legend { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.legend.del { background: var(--del-bg); }
+.legend.ins { background: var(--ins-bg); }
+.legend.mirror { background: var(--mirror-bg); }
+
+/* diff2html inside a card: drop its own outer border/margins */
+.d2h-file-wrapper { border: 0; margin: 0; border-radius: 0; }
