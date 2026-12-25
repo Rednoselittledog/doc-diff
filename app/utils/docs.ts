@@ -2,25 +2,29 @@ import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { renderAsync } from 'docx-preview'
 import mammoth from 'mammoth'
-import type { Ghost, Range } from './diff'
+import { snapToWords } from './diff'
+import type { Common, Ghost, Range } from './diff'
+import { monotonic } from './scroll'
+import type { Anchor } from './scroll'
+import { isSafeHref } from './text'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
-const UNSUPPORTED = 'Only .docx, .pdf and .txt are supported (re-save old .doc files as .docx).'
+export const UNSUPPORTED = 'Only .docx, .pdf and .txt are supported (re-save old .doc files as .docx).'
 const extOf = (f: File) => f.name.split('.').pop()!.toLowerCase()
 
-/** Plain text for the GitHub-style text views. */
-export async function toText(file: File): Promise<string> {
+/** Plain text of each PDF page; other formats count as one page. */
+export async function pageTexts(file: File): Promise<string[]> {
   const ext = extOf(file)
-  if (ext === 'txt') return file.text()
+  if (ext === 'txt') return [await file.text()]
   const buf = await file.arrayBuffer()
-  if (ext === 'docx') return (await mammoth.extractRawText({ arrayBuffer: buf })).value
+  if (ext === 'docx') return [(await mammoth.extractRawText({ arrayBuffer: buf })).value]
   if (ext === 'pdf') {
     const pdf = await pdfjs.getDocument({ data: buf }).promise
-    let out = ''
+    const out: string[] = []
     for (let p = 1; p <= pdf.numPages; p++) {
       const { items } = await (await pdf.getPage(p)).getTextContent()
-      out += items.map(i => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join('') + '\n'
+      out.push(items.map(i => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join(''))
     }
     return out
   }
@@ -34,7 +38,12 @@ export const cleanText = (t: string) =>
 /** Render the document with its real layout into `el`. */
 export async function renderDoc(file: File, el: HTMLElement) {
   const ext = extOf(file)
-  if (ext === 'docx') return renderAsync(file, el, el, { inWrapper: true, ignoreLastRenderedPageBreak: true })
+  if (ext === 'docx') {
+    // renderAltChunks off: embedded HTML would run its scripts in this page's origin.
+    await renderAsync(file, el, el, { inWrapper: true, ignoreLastRenderedPageBreak: true, renderAltChunks: false })
+    for (const a of el.querySelectorAll('a[href]')) if (!isSafeHref(a.getAttribute('href')!)) a.removeAttribute('href')
+    return
+  }
   if (ext === 'txt') {
     const pre = document.createElement('pre')
     pre.className = 'txt-page'
@@ -68,14 +77,51 @@ export async function renderDoc(file: File, el: HTMLElement) {
   }
 }
 
-/** Visible text nodes, in document order. Their texts joined by '\n' are what gets diffed. */
-export function textNodes(el: HTMLElement): Text[] {
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode: n => (n.nodeValue && !/^(STYLE|SCRIPT)$/.test(n.parentNode!.nodeName) ? 1 : 2),
-  })
-  const out: Text[] = []
-  while (w.nextNode()) out.push(w.currentNode as Text)
-  return out
+/**
+ * Visible text nodes in document order, indexed into the joined text that gets diffed.
+ * Word splits a paragraph into arbitrary runs (even mid-word), so nodes of one <p> join directly;
+ * anything else (new paragraph, <br>, PDF text item) is separated by '\n'.
+ */
+export function indexText(el: HTMLElement): { segs: Seg[], text: string } {
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  const segs: Seg[] = []
+  let text = '', prev: Element | null = null
+  while (w.nextNode()) {
+    const n = w.currentNode
+    if (n.nodeName === 'BR') prev = null
+    if (n.nodeType !== Node.TEXT_NODE || !n.nodeValue || /^(STYLE|SCRIPT)$/.test(n.parentNode!.nodeName)) continue
+    const p = n.parentElement!.closest('p')
+    if (segs.length && (!p || p !== prev)) text += '\n'
+    prev = p
+    segs.push({ node: n as Text, start: text.length })
+    text += n.nodeValue
+  }
+  return { segs, text }
+}
+
+/** diff2html highlights Thai by character; widen its <ins>/<del> to whole words. */
+export function snapTextHighlights(el: HTMLElement) {
+  for (const line of el.querySelectorAll('.d2h-code-line-ctn')) {
+    const mark = line.querySelector('ins, del')
+    if (!mark) continue
+    const text = line.textContent!
+    const ranges: Range[] = []
+    let at = 0
+    for (const n of line.childNodes) {
+      const end = at + n.textContent!.length
+      if (/^(INS|DEL)$/.test(n.nodeName)) ranges.push([at, end])
+      at = end
+    }
+    const out: (string | Node)[] = []
+    at = 0
+    for (const [x, y] of snapToWords(text, ranges)) {
+      const m = mark.cloneNode() as Element
+      m.textContent = text.slice(x, y)
+      out.push(text.slice(at, x), m)
+      at = y
+    }
+    line.replaceChildren(...out, text.slice(at))
+  }
 }
 
 type Op = { start: number, end: number, cls: string, text?: string }
@@ -84,18 +130,17 @@ export type Seg = { node: Text, start: number }
 
 /**
  * Wrap ranges of the joined text in <mark class=cls>, and insert ghost (deleted) text at points.
- * Offsets refer to nodes' texts joined by '\n'. Returns the offset index of the resulting text nodes.
+ * Offsets refer to the text from indexText. Returns the offset index of the resulting text nodes.
  */
-export function applyMarks(nodes: Text[], ranges: Range[], cls: string, ghosts: Ghost[] = []): Seg[] {
+export function applyMarks(segs: Seg[], ranges: Range[], cls: string, ghosts: Ghost[] = []): Seg[] {
   const ops: Op[] = [
     ...ghosts.map(g => ({ start: g.at, end: g.at, cls: 'del ghost', text: g.text })),
     ...ranges.map(([start, end]) => ({ start, end, cls })),
   ].sort((x, y) => x.start - y.start || x.end - y.end) // ghosts (zero-width) before a range at the same spot
   const index: Seg[] = []
-  let off = 0, k = 0
-  for (const n of nodes) {
-    const t = n.nodeValue!, s = off, e = off + t.length
-    off = e + 1
+  let k = 0
+  for (const { node: n, start: s } of segs) {
+    const t = n.nodeValue!, e = s + t.length
     const hits: Op[] = []
     while (k < ops.length) {
       const op = ops[k]!
@@ -138,7 +183,7 @@ export function applyMarks(nodes: Text[], ranges: Range[], cls: string, ghosts: 
 }
 
 /** Selection range -> [start, end) in the joined text, or null if it touches no indexed text. */
-export function rangeToOffsets(index: Seg[], r: Range): [number, number] | null {
+export function rangeToOffsets(index: Seg[], r: globalThis.Range): [number, number] | null {
   let s = -1, e = -1
   for (const g of index) {
     if (!r.intersectsNode(g.node)) { if (s >= 0) break; continue }
@@ -165,4 +210,35 @@ export function offsetsToDomRanges(index: Seg[], ranges: Range[]): globalThis.Ra
     }
   }
   return out
+}
+
+/** Height of the character at a joined-text offset inside its scrolling pane; null if it isn't laid out. */
+export function offsetTop(index: Seg[], pane: HTMLElement, off: number): number | null {
+  if (!index.length) return null
+  let lo = 0, hi = index.length - 1 // last piece starting at or before the offset
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (index[m]!.start <= off) lo = m; else hi = m - 1 }
+  const g = index[lo]!
+  const i = Math.max(0, Math.min(off - g.start, g.node.length - 1))
+  const r = document.createRange()
+  r.setStart(g.node, i)
+  r.setEnd(g.node, i + 1)
+  const box = r.getBoundingClientRect()
+  return box.height ? box.top - pane.getBoundingClientRect().top + pane.scrollTop : null
+}
+
+/** Pair up the heights of shared text in both panes, for synced scrolling. */
+export function buildAnchors(ia: Seg[], ib: Seg[], common: Common[], paneA: HTMLElement, paneB: HTMLElement): Anchor[] {
+  const pts: Anchor[] = []
+  let k = 0
+  for (const [a0, b0, len] of common) {
+    if (len < 12) continue // stray words matched inside rewritten text would pull the panes apart
+    const offs = [a0, a0 + len - 1]
+    while (k < ia.length && ia[k]!.start < a0) k++
+    for (; k < ia.length && ia[k]!.start < a0 + len; k++) offs.push(ia[k]!.start)
+    for (const off of offs) {
+      const ya = offsetTop(ia, paneA, off), yb = offsetTop(ib, paneB, b0 + off - a0)
+      if (ya !== null && yb !== null && ya > 0 && yb > 0 && ya < paneA.scrollHeight && yb < paneB.scrollHeight) pts.push([ya, yb])
+    }
+  }
+  return [[0, 0], ...monotonic(pts), [paneA.scrollHeight, paneB.scrollHeight]]
 }

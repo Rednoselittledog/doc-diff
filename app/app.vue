@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { html as diffHtml } from 'diff2html'
 import { createTwoFilesPatch } from 'diff'
-import { ArrowRight, ChevronDown, ChevronUp, FileDiff, FileText, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
-import type { Common } from '~/utils/diff'
+import { useEventListener } from '@vueuse/core'
+import { ArrowDown, ArrowLeftRight, ArrowRight, ArrowUp, ChevronDown, ChevronUp, FileDiff, FileText, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
+import type { Block, Common } from '~/utils/diff'
+import type { Anchor } from '~/utils/scroll'
 import type { Seg } from '~/utils/docs'
 
 type View = 'doc' | 'side-by-side' | 'line-by-line'
 const ACCEPT = '.docx,.pdf,.txt'
 
-const oldFile = ref<File>()
-const newFile = ref<File>()
+// shallowRef: a File wrapped in a reactive proxy can't be read or compared by identity.
+const files = shallowRef<File[]>([])
+const oldFile = shallowRef<File>()
+const newFile = shallowRef<File>()
 const view = ref<View>('doc')
 const fullText = ref(false)
 const oldMode = ref<'original' | 'del'>('original')
@@ -28,6 +32,7 @@ watch(syncZoom, (on) => { if (on) zoomOld.value = zoomNew.value })
 const msg = ref('')
 const changes = ref<number | null>(null)
 const error = ref(false)
+const warnings = ref<string[]>([])
 const busy = ref(false)
 const oldBody = ref<HTMLElement>()
 const newBody = ref<HTMLElement>()
@@ -45,6 +50,65 @@ const keepSpot = (body: Ref<HTMLElement | undefined>) => (z: number, prev: numbe
 watch(zoomOld, keepSpot(oldBody))
 watch(zoomNew, keepSpot(newBody))
 
+// ---- Files: everything added stays in `files`; two of them fill the Original / Revised slots ----
+type Side = 'old' | 'new'
+const picker = ref<HTMLInputElement>()
+const dragging = shallowRef<File>()
+const notice = shallowRef<{ text: string, undo?: () => void }>()
+const showTray = computed(() => files.value.some(f => f !== oldFile.value && f !== newFile.value))
+
+/** Put a file in a slot. If it already sits in the other slot, the two trade places. */
+function assign(f: File, side: Side) {
+  const [slot, other] = side === 'old' ? [oldFile, newFile] : [newFile, oldFile]
+  if (other.value === f) other.value = slot.value
+  slot.value = f
+}
+function swap() { [oldFile.value, newFile.value] = [newFile.value, oldFile.value] }
+
+/** One file dropped on a slot goes there; otherwise empty slots fill up, oldest file first, and the rest wait in the tray. */
+function addFiles(list: File[], side?: Side) {
+  notice.value = undefined
+  const skipped = list.filter(f => !/\.(docx|pdf|txt)$/i.test(f.name))
+  if (skipped.length) notice.value = { text: `Skipped ${skipped.map(f => f.name).join(', ')}. ${UNSUPPORTED}` }
+  const same = (x: File, y: File) => x.name === y.name && x.size === y.size && x.lastModified === y.lastModified
+  const added: File[] = []
+  for (const f of list) {
+    if (skipped.includes(f)) continue
+    const known = [...files.value, ...added].find(x => same(x, f))
+    if (!added.includes(known ?? f)) added.push(known ?? f)
+  }
+  if (!added.length) return
+  files.value = [...files.value, ...added.filter(f => !files.value.includes(f))]
+  if (side && added.length === 1) return assign(added[0]!, side)
+  const waiting = added.filter(f => f !== oldFile.value && f !== newFile.value).sort((x, y) => x.lastModified - y.lastModified)
+  if (!oldFile.value) oldFile.value = waiting.shift()
+  if (!newFile.value) newFile.value = waiting.shift()
+}
+function removeFile(f: File) {
+  const before = [files.value, oldFile.value, newFile.value] as const
+  files.value = files.value.filter(x => x !== f)
+  if (oldFile.value === f) oldFile.value = undefined
+  if (newFile.value === f) newFile.value = undefined
+  notice.value = {
+    text: `Removed ${f.name}.`,
+    undo: () => { [files.value, oldFile.value, newFile.value] = [[...before[0]], before[1], before[2]]; notice.value = undefined },
+  }
+}
+function onDrop(e: DragEvent, side?: Side) {
+  const f = dragging.value
+  dragging.value = undefined
+  if (f) { if (side) assign(f, side) }
+  else if (e.dataTransfer?.files.length) addFiles([...e.dataTransfer.files], side)
+}
+function onPick(e: Event) {
+  const input = e.target as HTMLInputElement
+  addFiles([...input.files ?? []])
+  input.value = '' // picking the same file again must fire change
+}
+// A drop anywhere on the page counts; without this a near miss makes the browser open the file and lose the work.
+useEventListener('dragover', (e: DragEvent) => e.preventDefault())
+useEventListener('drop', (e: DragEvent) => { e.preventDefault(); onDrop(e) })
+
 // Theme: saved choice, else system preference. shadcn-vue themes key off the `.dark` class.
 const theme = ref<'light' | 'dark'>('light')
 onMounted(() => {
@@ -59,16 +123,21 @@ watch(theme, (t) => {
 })
 
 // What the sync features need from the last rendered diff.
-let ctx: { ia: Seg[], ib: Seg[], common: Common[] } | null = null
+let ctx: { ia: Seg[], ib: Seg[], common: Common[], blocks: Block[] } | null = null
+let anchors: Anchor[] | null = null // measured on demand, dropped when either document's size changes
+const current = ref(-1) // change last jumped to
 
 let token = 0
 async function run() {
   const [a, b] = [oldFile.value, newFile.value]
   const my = ++token
-  ctx = null
+  ctx = anchors = null
+  current.value = -1
   clearMirror()
+  highlights()?.delete('current')
   changes.value = null
   error.value = false
+  warnings.value = []
   msg.value = ''
   oldEl.value?.replaceChildren()
   newEl.value?.replaceChildren()
@@ -76,6 +145,9 @@ async function run() {
   if (!a || !b) { busy.value = false; return }
   busy.value = true
   try {
+    const [pa, pb] = await Promise.all([pageTexts(a), pageTexts(b)])
+    if (my !== token) return
+    warnings.value = [missingTextNote(a.name, pa), missingTextNote(b.name, pb)].filter(Boolean)
     if (view.value === 'doc') {
       // Render into fresh hosts so a superseded run can't append into the current view.
       const ha = document.createElement('div'), hb = document.createElement('div')
@@ -83,18 +155,18 @@ async function run() {
       newEl.value!.replaceChildren(hb)
       await Promise.all([renderDoc(a, ha), renderDoc(b, hb)])
       if (my !== token) return
-      const na = textNodes(ha), nb = textNodes(hb)
-      const r = diffRanges(na.map(n => n.nodeValue).join('\n'), nb.map(n => n.nodeValue).join('\n'))
-      ctx = { ia: applyMarks(na, r.del, 'del'), ib: applyMarks(nb, r.ins, 'ins', r.ghosts), common: r.common }
+      const ta = indexText(ha), tb = indexText(hb)
+      const r = diffRanges(ta.text, tb.text)
+      ctx = { ia: applyMarks(ta.segs, r.del, 'del'), ib: applyMarks(tb.segs, r.ins, 'ins', r.ghosts), common: r.common, blocks: r.blocks }
       changes.value = r.changes
     }
     else {
-      const [ta, tb] = (await Promise.all([toText(a), toText(b)])).map(cleanText) as [string, string]
-      if (my !== token) return
+      const ta = cleanText(pa.join('\n')), tb = cleanText(pb.join('\n'))
       const patch = createTwoFilesPatch(a.name, b.name, ta, tb, '', '', { context: fullText.value ? 1e9 : 3 })
       textEl.value!.innerHTML = diffHtml(patch, {
         outputFormat: view.value, drawFileList: false, matching: 'lines', diffStyle: 'word', colorScheme: theme.value as never,
       })
+      snapTextHighlights(textEl.value!)
       if (ta === tb) changes.value = 0
     }
   }
@@ -128,32 +200,53 @@ watch(syncSelection, on => on ? onSelectionChange() : clearMirror())
 onMounted(() => document.addEventListener('selectionchange', onSelectionChange))
 onBeforeUnmount(() => document.removeEventListener('selectionchange', onSelectionChange))
 
-// ---- Sync scrolling: keep the same shared text at the same height in both panes ----
-const topOf = (g: Seg) => { const r = document.createRange(); r.selectNodeContents(g.node); return r.getBoundingClientRect() }
-let ignoreScroll: HTMLElement | null = null
-// Browsers already fire scroll at most once per frame, and each sync is two binary searches: no throttling needed.
+// ---- Sync scrolling: shared text pairs up heights in both documents, and we move evenly between the pairs ----
+const lastSet = new WeakMap<HTMLElement, number>() // scroll positions we set ourselves, so they don't echo back
+function setTop(el: HTMLElement, top: number) {
+  el.scrollTop = top
+  lastSet.set(el, el.scrollTop)
+}
+onMounted(() => {
+  const ro = new ResizeObserver(() => { anchors = null })
+  for (const el of [oldEl.value, newEl.value, oldBody.value, newBody.value]) if (el) ro.observe(el)
+  onBeforeUnmount(() => ro.disconnect())
+})
 function onScroll(fromA: boolean) {
   const src = fromA ? oldBody.value : newBody.value, dst = fromA ? newBody.value : oldBody.value
-  if (src && ignoreScroll === src) { ignoreScroll = null; return } // our own programmatic scroll
-  if (!syncScroll.value || !ctx || !src || !dst || !src.clientHeight || !dst.clientHeight) return
-  const [si, di] = fromA ? [ctx.ia, ctx.ib] : [ctx.ib, ctx.ia]
-  if (!si.length || !di.length) return
-  const top = src.getBoundingClientRect().top
-  let lo = 0, hi = si.length - 1 // first text piece whose bottom is below the pane top
-  while (lo < hi) { const m = (lo + hi) >> 1; if (topOf(si[m]!).bottom <= top) lo = m + 1; else hi = m }
-  const g = si[lo]!
-  const offsetInPane = topOf(g).top - top
-  const t = mapPoint(ctx.common, g.start, fromA)
-  lo = 0; hi = di.length - 1 // last piece starting at or before the mapped offset
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (di[m]!.start <= t) lo = m; else hi = m - 1 }
-  const before = dst.scrollTop
-  dst.scrollTop += topOf(di[lo]!).top - dst.getBoundingClientRect().top - offsetInPane
+  if (!src || !dst) return
+  const echo = Math.abs((lastSet.get(src) ?? -9) - src.scrollTop) < 1
+  lastSet.delete(src)
+  if (echo || !syncScroll.value || !ctx || !src.clientHeight || !dst.clientHeight) return
+  anchors ??= buildAnchors(ctx.ia, ctx.ib, ctx.common, oldBody.value!, newBody.value!)
+  // Line up at a point that slides from the pane's top (start) to its bottom (end), so both ends are reachable.
+  const max = src.scrollHeight - src.clientHeight
+  const f = max > 0 ? Math.min(1, src.scrollTop / max) : 0
+  setTop(dst, mapY(anchors, src.scrollTop + f * src.clientHeight, fromA) - f * dst.clientHeight)
   // Horizontal: same fraction of the scrollable width, so it lines up even at different zoom levels.
-  const beforeX = dst.scrollLeft
   const srcMaxX = src.scrollWidth - src.clientWidth, dstMaxX = dst.scrollWidth - dst.clientWidth
   if (srcMaxX > 0 && dstMaxX > 0) dst.scrollLeft = (src.scrollLeft / srcMaxX) * dstMaxX
-  if (dst.scrollTop !== before || dst.scrollLeft !== beforeX) ignoreScroll = dst
 }
+watch([syncScroll, collapsed], () => nextTick(() => onScroll(false)))
+
+// ---- Jump between changes: both sides of the change a third of the way down their panes ----
+function goTo(step: 1 | -1) {
+  const [a, b] = [oldBody.value, newBody.value]
+  if (!ctx?.blocks.length || !a || !b) return
+  const n = ctx.blocks.length
+  current.value = current.value < 0 ? (step > 0 ? 0 : n - 1) : (current.value + step + n) % n
+  const blk = ctx.blocks[current.value]!
+  for (const [pane, index, off] of [[a, ctx.ia, blk.a[0]], [b, ctx.ib, blk.b[0]]] as const) {
+    const y = pane.clientHeight ? offsetTop(index, pane, off) : null
+    if (y !== null) setTop(pane, y - pane.clientHeight / 3)
+  }
+  highlights()?.set('current', new Highlight(...offsetsToDomRanges(ctx.ia, [blk.a]), ...offsetsToDomRanges(ctx.ib, [blk.b])))
+}
+useEventListener('keydown', (e: KeyboardEvent) => {
+  if (!e.altKey || view.value !== 'doc' || (e.target as HTMLElement).closest('[role=combobox]')) return
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  e.preventDefault()
+  goTo(e.key === 'ArrowDown' ? 1 : -1)
+})
 
 // Selected mode = solid fill in the colour of what it shows, so the active option is obvious at a glance.
 const ON = {
@@ -198,16 +291,37 @@ const setNewMode = pickMode(newMode)
         </div>
       </header>
 
-      <main class="mx-auto max-w-[1800px] space-y-4 p-4" :style="{ '--chrome': filesOpen ? '19rem' : '12rem' }">
+      <input ref="picker" type="file" multiple hidden :accept="ACCEPT" @change="onPick">
+      <main class="mx-auto max-w-[1800px] space-y-4 p-4" :style="{ '--chrome': filesOpen ? (showTray ? '24rem' : '19rem') : '12rem' }">
         <Collapsible v-model:open="filesOpen" as-child>
         <Card class="gap-0 py-0 shadow-sm">
           <CardContent class="grid p-4">
             <CollapsibleContent class="collapse-anim">
               <div class="grid items-end gap-3 pb-4 md:grid-cols-[1fr_auto_1fr]">
-                <FileDrop v-model="oldFile" label="Original (old)" :accept="ACCEPT" tone="old" />
-                <ArrowRight class="mb-6 hidden size-4 text-primary md:block" aria-hidden="true" />
-                <FileDrop v-model="newFile" label="Revised (new)" :accept="ACCEPT" tone="new" />
+                <FileDrop
+                  :file="oldFile" label="Original (old)" :accept="ACCEPT" tone="old"
+                  @add="addFiles($event, 'old')" @dropped="onDrop($event, 'old')" @clear="oldFile = undefined" @drag="dragging = $event"
+                />
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <Button
+                      variant="outline" size="icon" class="justify-self-center md:mb-4" aria-label="Swap original and revised"
+                      :disabled="!oldFile && !newFile" @click="swap"
+                    >
+                      <ArrowLeftRight class="rotate-90 md:rotate-0" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Swap original and revised</TooltipContent>
+                </Tooltip>
+                <FileDrop
+                  :file="newFile" label="Revised (new)" :accept="ACCEPT" tone="new"
+                  @add="addFiles($event, 'new')" @dropped="onDrop($event, 'new')" @clear="newFile = undefined" @drag="dragging = $event"
+                />
               </div>
+              <FileTray
+                v-if="showTray" :files="files" :old-file="oldFile" :new-file="newFile"
+                @use="assign" @remove="removeFile" @drag="dragging = $event"
+              />
               <Separator class="mb-4" />
             </CollapsibleContent>
 
@@ -264,9 +378,17 @@ const setNewMode = pickMode(newMode)
                 </template>
                 <span v-if="busy" class="text-foreground">Comparing…</span>
                 <span v-else-if="error" class="font-medium text-destructive">{{ msg }}</span>
-                <Badge v-else-if="changes !== null" :variant="changes ? 'default' : 'outline'">
-                  {{ changes ? `${changes} change${changes > 1 ? 's' : ''}` : 'No differences' }}
+                <Badge v-else-if="changes || (changes === 0 && !warnings.length)" :variant="changes ? 'default' : 'outline'">
+                  {{ !changes ? 'No differences' : current >= 0 ? `${current + 1} of ${changes}` : `${changes} change${changes > 1 ? 's' : ''}` }}
                 </Badge>
+                <ButtonGroup v-if="view === 'doc' && changes" aria-label="Jump between changes">
+                  <Button variant="outline" size="icon-sm" aria-label="Previous change" title="Previous change (Alt+↑)" @click="goTo(-1)">
+                    <ArrowUp />
+                  </Button>
+                  <Button variant="outline" size="icon-sm" aria-label="Next change" title="Next change (Alt+↓)" @click="goTo(1)">
+                    <ArrowDown />
+                  </Button>
+                </ButtonGroup>
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <CollapsibleTrigger as-child>
@@ -279,6 +401,14 @@ const setNewMode = pickMode(newMode)
                   <TooltipContent>{{ filesOpen ? 'Hide' : 'Show' }} file pickers</TooltipContent>
                 </Tooltip>
               </div>
+            </div>
+            <p v-if="notice" role="status" class="mt-3 flex items-center gap-2 text-sm">
+              {{ notice.text }}
+              <Button v-if="notice.undo" size="xs" variant="outline" @click="notice.undo">Undo</Button>
+              <Button size="xs" variant="ghost" @click="notice = undefined">Dismiss</Button>
+            </p>
+            <div v-if="warnings.length" role="alert" class="mt-3 rounded-md bg-amber-500/15 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+              <p v-for="w in warnings" :key="w">{{ w }}</p>
             </div>
           </CardContent>
         </Card>
@@ -322,7 +452,12 @@ const setNewMode = pickMode(newMode)
               @scroll="onScroll(true)" @wheel.ctrl.prevent="zoomOld = wheelZoom(zoomOld, $event)"
             >
               <div ref="oldEl" :style="{ zoom: zoomOld }" />
-              <p v-if="!oldFile" class="empty">Add the original document above</p>
+              <div v-if="!oldFile" class="empty">
+                <div>
+                  <p>{{ newFile ? 'Now add the original document' : 'Drop two or more files anywhere on this page' }}</p>
+                  <Button variant="outline" size="sm" class="mt-3" @click="picker?.click()">Choose files</Button>
+                </div>
+              </div>
             </div>
           </Card>
 
@@ -340,7 +475,7 @@ const setNewMode = pickMode(newMode)
             </div>
             <div ref="newBody" class="doc-body" @scroll="onScroll(false)" @wheel.ctrl.prevent="zoomNew = wheelZoom(zoomNew, $event)">
               <div ref="newEl" :style="{ zoom: zoomNew }" />
-              <p v-if="!newFile" class="empty">Add the revised document above</p>
+              <p v-if="!newFile" class="empty">{{ oldFile ? 'Now add the revised document' : 'The marked-up revision will appear here' }}</p>
             </div>
           </Card>
         </div>

@@ -53,6 +53,9 @@ mark.ghost { user-select: none; } /* deleted text is display-only: copying the n
 /* Sync selection: the other side's matching text (CSS Custom Highlight API, not part of the DOM/selection). */
 ::highlight(mirror) { background-color: var(--mirror-bg); }
 
+/* The change last jumped to. */
+::highlight(current) { background-color: rgba(250, 204, 21, 0.55); }
+
 /* PDF: text sits transparent over the canvas; a deletion can't reflow it, so show a red caret (hover for text). */
 .textLayer mark { color: transparent; }
 .mode-diff .textLayer mark.ghost {

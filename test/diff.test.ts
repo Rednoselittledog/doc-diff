@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { diffRanges, mapPoint, mapRange } from '../app/utils/diff.ts'
+import { diffRanges, mapRange, snapToWords } from '../app/utils/diff.ts'
+import { mapY, monotonic } from '../app/utils/scroll.ts'
+import { isSafeHref, missingTextNote } from '../app/utils/text.ts'
 
 test('replace + insert', () => {
   const a = 'Price is 100 baht\nSigned'
@@ -30,16 +32,46 @@ test('mapRange keeps only shared text, both directions', () => {
   assert.equal(slice(a, mapRange(common, 6, b.length, false)), 'is | baht')
 })
 
-test('mapPoint: exact in shared text, next shared text inside a change', () => {
-  const a = 'Intro\nOld para\nEnd', b = 'Intro\nNew longer para here\nEnd'
-  const { common } = diffRanges(a, b)
-  assert.equal(mapPoint(common, a.indexOf('End'), true), b.indexOf('End'))
-  assert.equal(mapPoint(common, b.indexOf('End'), false), a.indexOf('End'))
-  const p = mapPoint(common, a.indexOf('Old'), true) // inside a change: lands within the rewritten paragraph
-  assert.ok(p >= b.indexOf('New') && p <= b.indexOf('End'), `got ${p}`)
-})
-
 test('identical and whitespace-only', () => {
   assert.equal(diffRanges('a b', 'a b').changes, 0)
   assert.equal(diffRanges('a b', 'a  b').changes, 0)
+})
+
+test('Thai is compared by whole words, not characters', () => {
+  const a = 'การรับประกันสินค้ามีระยะเวลาหนึ่งปี', b = 'การรับประกันสินค้ามีระยะเวลาสองปี'
+  const r = diffRanges(a, b)
+  assert.deepEqual(r.del.map(([s, e]) => a.slice(s, e)), ['หนึ่ง'])
+  assert.deepEqual(r.ins.map(([s, e]) => b.slice(s, e)), ['สอง'])
+})
+
+test('snapToWords widens partial highlights to whole words', () => {
+  const t = 'เวลาหนึ่งปี', at = t.indexOf('หนึ่ง')
+  assert.deepEqual(snapToWords(t, [[at, at + 4]]).map(([s, e]) => t.slice(s, e)), ['หนึ่ง'])
+  assert.deepEqual(snapToWords('one two', []), [])
+})
+
+test('only web, mail, phone and in-document links stay clickable', () => {
+  for (const ok of ['https://example.com', 'mailto:a@example.com', 'tel:123', '#clause-2']) assert.ok(isSafeHref(ok), ok)
+  for (const bad of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', 'data:text/html,x', 'vbscript:x']) assert.ok(!isSafeHref(bad), bad)
+})
+
+test('missing text is reported for scans, fully or by page', () => {
+  assert.equal(missingTextNote('a.pdf', ['text', 'more']), '')
+  assert.match(missingTextNote('a.pdf', ['', ' \n']), /no readable text \(is it a scan/)
+  assert.match(missingTextNote('a.pdf', ['text', '', 'x', '']), /page 2, 4/)
+})
+
+test('synced scrolling stays aligned past a long insertion and reaches both ends', () => {
+  // Shared text at 100 and 200 in the old document; 1000px were inserted between them in the new one.
+  const an: [number, number][] = [[0, 0], [100, 100], [200, 1200], [300, 1300]]
+  assert.equal(mapY(an, 1200, false), 200)
+  assert.equal(mapY(an, 1250, false), 250)
+  assert.equal(mapY(an, 650, false), 150) // halfway through the insertion: halfway between, not stuck
+  assert.equal(mapY(an, 300, true), 1300)
+  assert.equal(mapY(an, 0, true), 0)
+})
+
+test('monotonic drops anchors that run backwards', () => {
+  assert.deepEqual(monotonic([[10, 10], [20, 900], [30, 30], [40, 40]]), [[10, 10], [30, 30], [40, 40]])
+  assert.deepEqual(monotonic([]), [])
 })
