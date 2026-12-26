@@ -17,31 +17,31 @@ function onDragStart(e: DragEvent, f: File) {
       Choose which two files to compare
       <span class="font-normal text-muted-foreground">· press Before or After on a file, or drag it</span>
     </h2>
-    <ul class="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
+    <ul class="flex max-h-32 flex-wrap gap-2 overflow-y-auto max-sm:pr-2.5">
       <li
         v-for="f in files" :key="`${f.name}-${f.size}-${f.lastModified}`" draggable="true"
-        class="flex min-w-0 max-w-full cursor-grab items-center gap-1.5 rounded-full bg-muted py-1.5 pl-3 pr-1.5 transition-[translate,rotate,opacity] duration-200 hover:-translate-y-0.5 hover:-rotate-1 active:cursor-grabbing"
-        :class="f === dragging && 'rotate-3 opacity-50'"
+        class="flex min-w-0 max-w-full cursor-grab items-center gap-1.5 rounded-full bg-muted py-1.5 pl-3 pr-1.5 transition-[background-color,opacity] duration-200 hover:bg-accent active:cursor-grabbing"
+        :class="f === dragging && 'opacity-50'"
         @dragstart="onDragStart($event, f)" @dragend="emit('drag', undefined)"
       >
         <FileText class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="max-w-[16rem] truncate text-sm" :title="f.name">{{ f.name }}</span>
-        <span class="font-mono text-xs text-muted-foreground">{{ fileSize(f) }}</span>
+        <span class="shrink-0 whitespace-nowrap font-mono text-xs text-muted-foreground">{{ fileSize(f) }}</span>
         <Button
           size="xs" variant="outline" :aria-pressed="f === oldFile" :aria-label="`Use ${f.name} as before`"
-          :class="f === oldFile && 'border-transparent bg-before text-before-foreground hover:bg-before hover:text-before-foreground dark:bg-before dark:hover:bg-before'"
+          :class="f === oldFile ? 'bg-before text-before-foreground hover:bg-before hover:text-before-foreground' : 'bg-card hover:bg-card/60'"
           @click="emit('use', f, 'old')"
         >
           Before
         </Button>
         <Button
           size="xs" variant="outline" :aria-pressed="f === newFile" :aria-label="`Use ${f.name} as after`"
-          :class="f === newFile && 'border-transparent bg-after text-after-foreground hover:bg-after hover:text-after-foreground dark:bg-after dark:hover:bg-after'"
+          :class="f === newFile ? 'bg-after text-after-foreground hover:bg-after hover:text-after-foreground' : 'bg-card hover:bg-card/60'"
           @click="emit('use', f, 'new')"
         >
           After
         </Button>
-        <Button size="icon-xs" variant="ghost" :aria-label="`Remove ${f.name}`" @click="emit('remove', f)">
+        <Button size="icon-xs" variant="ghost" class="hover:bg-card/60 dark:hover:bg-card/60" :aria-label="`Remove ${f.name}`" @click="emit('remove', f)">
           <X />
         </Button>
       </li>

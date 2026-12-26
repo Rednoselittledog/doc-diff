@@ -26,7 +26,7 @@ function onDragStart(e: DragEvent) {
     <Label :for="id">{{ props.label }}</Label>
     <label
       :for="id"
-      class="group relative flex h-16 cursor-pointer items-center gap-3 rounded-2xl bg-muted px-3 transition-[background-color,scale]
+      class="group relative flex h-16 cursor-pointer items-center gap-3 rounded-2xl bg-muted px-3.5 transition-[background-color,scale]
              hover:bg-accent has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50"
       :class="over ? 'scale-[1.02] bg-accent outline-2 outline-primary' : !file && 'outline-2 -outline-offset-2 outline-dashed outline-foreground/20'"
       :draggable="!!file"
@@ -37,7 +37,7 @@ function onDragStart(e: DragEvent) {
       @drop.prevent.stop="over = false; emit('dropped', $event)"
     >
       <input :id="id" type="file" multiple class="sr-only" :accept="accept" @change="onPick">
-      <div class="flex size-9 shrink-0 items-center justify-center rounded-xl" :class="toneCls">
+      <div class="flex size-9 shrink-0 items-center justify-center rounded-[calc(var(--radius-2xl)-0.875rem)]" :class="toneCls">
         <FileText v-if="file" class="size-4" />
         <Upload v-else class="size-4" />
       </div>
@@ -52,7 +52,7 @@ function onDragStart(e: DragEvent) {
         </template>
       </div>
       <Button
-        v-if="file" variant="ghost" size="icon-xs" :aria-label="`Take ${file.name} out of the comparison`"
+        v-if="file" variant="ghost" size="icon-xs" class="hover:bg-card/60 dark:hover:bg-card/60" :aria-label="`Take ${file.name} out of the comparison`"
         @click.prevent.stop="emit('clear')"
       >
         <X />

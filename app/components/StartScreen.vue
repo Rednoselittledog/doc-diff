@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { FolderOpen, Sparkles } from 'lucide-vue-next'
+import { ArrowRight, FolderOpen, Sparkles } from 'lucide-vue-next'
 
-defineProps<{ loading: boolean }>()
-const emit = defineEmits<{ choose: [], example: [] }>()
+defineProps<{ loading: boolean, files: number }>()
+const emit = defineEmits<{ choose: [], example: [], back: [] }>()
 const root = ref<HTMLElement>()
 
 // The two sheets lean towards the pointer.
@@ -23,6 +23,7 @@ function lean(e: PointerEvent) {
         Add the old and new version of a document. Every edit is marked on the real page.
       </p>
       <div class="mt-7 flex flex-wrap justify-center gap-3">
+        <Button v-if="files" class="h-13 bg-[#5cf0b8] px-7 text-base text-[#021226] hover:bg-[#5cf0b8]/90" @click="emit('back')">Back to your files<ArrowRight class="size-5" /></Button>
         <Button class="h-13 bg-white px-7 text-base text-[#021226] hover:bg-white/90" @click="emit('choose')"><FolderOpen class="size-5" />Choose files</Button>
         <Button variant="ghost" class="glass h-13 px-7 text-base" :disabled="loading" @click="emit('example')"><Sparkles class="size-5" />Try an example</Button>
       </div>

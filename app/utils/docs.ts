@@ -188,6 +188,13 @@ export function applyMarks(segs: Seg[], ranges: Range[], cls: string, ghosts: Gh
   return index
 }
 
+/** Take the marks from applyMarks out again, so drawn pages can be compared with another file. */
+export function removeMarks(el: HTMLElement) {
+  for (const m of el.querySelectorAll('mark.ghost')) m.remove()
+  for (const m of el.querySelectorAll('mark.del, mark.ins')) m.replaceWith(...m.childNodes)
+  el.normalize()
+}
+
 /** Selection range -> [start, end) in the joined text, or null if it touches no indexed text. */
 export function rangeToOffsets(index: Seg[], r: globalThis.Range): [number, number] | null {
   let s = -1, e = -1

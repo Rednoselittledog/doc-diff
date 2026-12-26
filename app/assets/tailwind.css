@@ -58,7 +58,7 @@
 }
 
 :root {
-    --background: #e6f1f5;
+    --background: #cbe0e9; /* page, card and muted (tracks, buttons) stay apart by tone; no outlines */
     --foreground: #08202e;
     --card: #fafdfe;
     --card-foreground: #08202e;
@@ -68,13 +68,13 @@
     --primary-foreground: #ffffff;
     --secondary: #cde3ea;
     --secondary-foreground: #08202e;
-    --muted: #dfedf2;
-    --muted-foreground: #3f5b69;
-    --accent: #cfe5ec;
+    --muted: #bdd8e4;
+    --muted-foreground: #344f5c;
+    --accent: #a9cbd9;
     --accent-foreground: #08202e;
     --destructive: oklch(0.577 0.245 27.325);
     --border: #bcd4dd;
-    --input: #a9c6d1;
+    --input: #86aab9;
     --ring: #04858a;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
@@ -99,7 +99,7 @@
 .dark {
     --background: #050a14;
     --foreground: #eef6fb;
-    --card: #0a1524;
+    --card: #11253b;
     --card-foreground: #eef6fb;
     --popover: #0f1f33;
     --popover-foreground: #eef6fb;
@@ -107,13 +107,13 @@
     --primary-foreground: #03192a;
     --secondary: #17344c;
     --secondary-foreground: #eef6fb;
-    --muted: #122338;
-    --muted-foreground: #9db4c4;
-    --accent: #1a3049;
+    --muted: #27496a;
+    --muted-foreground: #c1d4e0;
+    --accent: #335b82;
     --accent-foreground: #eef6fb;
     --destructive: oklch(0.704 0.191 22.216);
     --border: #24405a;
-    --input: #2f5170;
+    --input: #54789a;
     --ring: #5cf0b8;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
