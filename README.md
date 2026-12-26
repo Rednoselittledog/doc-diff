@@ -4,7 +4,7 @@
 
 เทียบเอกสารสองเวอร์ชัน แล้วดูว่าแก้อะไรไปบ้างบนหน้าเอกสารจริง รองรับ Word, PDF และ TXT ทั้งหมดทำงานในเบราว์เซอร์ ไฟล์ไม่ถูกส่งออกจากเครื่อง
 
-**ลองใช้:** https://doc-diff-ivory.vercel.app (มีไฟล์ตัวอย่างให้กดลองสามชุด ไม่ต้องมีไฟล์เอง)
+**ลองใช้:** https://docsdiff.vercel.app (มีไฟล์ตัวอย่างให้กดลองสามชุด ไม่ต้องมีไฟล์เอง)
 
 **หน้าแรก:** ลากไฟล์สองเวอร์ชันมาวาง แล้วเทียบให้ทันที
 
@@ -86,7 +86,7 @@ npm run build    # สร้างเว็บแบบ static ไว้ที�
 
 Compare two versions of a document and see every edit marked on the real page. Works with Word, PDF and TXT. Everything runs in your browser, so your files never leave your device.
 
-**Try it:** https://doc-diff-ivory.vercel.app (three sets of example files are included)
+**Try it:** https://docsdiff.vercel.app (three sets of example files are included)
 
 **Start page:** drop two versions and the comparison starts.
 
