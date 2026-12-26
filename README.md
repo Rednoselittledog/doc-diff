@@ -17,7 +17,7 @@
 ## วิธีใช้
 
 1. ลากไฟล์มาวางบนหน้าเว็บ หรือกด **Choose files** จะใส่ทีละไฟล์หรือหลายไฟล์พร้อมกันก็ได้
-2. ให้เวอร์ชันเก่าอยู่ช่อง **Before** และเวอร์ชันใหม่อยู่ช่อง **After** ถ้าสลับกันอยู่ให้กดปุ่มลูกศรตรงกลาง
+2. ให้เวอร์ชันเก่าอยู่ช่อง **Before** และเวอร์ชันใหม่อยู่ช่อง **After** ถ้าวางทั้งสองไฟล์พร้อมกันที่หน้าแรก เว็บจะเรียงให้จากวันที่ของไฟล์ ถ้าสลับกันอยู่ให้กดปุ่มลูกศรตรงกลาง
 3. ดูผล: **สีแดง** คือข้อความที่ถูกลบ **สีเขียว** คือข้อความที่เพิ่มเข้ามา
 4. กดลูกศรขึ้นลง หรือ `Alt+↑` / `Alt+↓` เพื่อไปทีละจุดที่แก้
 
@@ -99,7 +99,7 @@ Compare two versions of a document and see every edit marked on the real page. W
 ### How to use it
 
 1. Drop files on the page or press **Choose files**. Add them one at a time or several at once.
-2. Put the old version in **Before** and the new one in **After**. If they are the wrong way round, press the arrows between them.
+2. Put the old version in **Before** and the new one in **After**. Drop both on the start page and the file dates decide the order. If they are the wrong way round, press the arrows between them.
 3. Read the result: **red** is text that was removed, **green** is text that was added.
 4. Use the up and down arrows, or `Alt+↑` / `Alt+↓`, to go from change to change.
 

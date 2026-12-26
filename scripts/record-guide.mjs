@@ -80,7 +80,7 @@ const CLIPS = {
   add: {
     play: `(async () => {
       const names = ['contract-before.docx', 'contract-after.docx'], dt = new DataTransfer()
-      for (const [i, n] of names.entries()) dt.items.add(new File([await (await fetch('examples/' + n)).blob()], n, { lastModified: i + 1 }))
+      for (const [i, n] of names.entries()) dt.items.add(new File([await (await fetch('examples/' + n)).blob()], n, { lastModified: Date.UTC(2026, i * 3, 12, 3) }))
       const g = document.createElement('div')
       g.innerHTML = names.map((n, i) => '<div style="padding:12px 18px;border-radius:14px;background:#fff;color:#08202e;font:500 15px var(--font-sans);box-shadow:0 12px 24px -8px rgb(0 8 24/.6);margin-top:' + (i ? 6 : 0) + 'px;translate:' + i * 14 + 'px">' + n + '</div>').join('')
       await G.sleep(900)

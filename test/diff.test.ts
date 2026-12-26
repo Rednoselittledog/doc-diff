@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { diffRanges, mapRange, snapToWords } from '../app/utils/diff.ts'
 import { mapY, monotonic } from '../app/utils/scroll.ts'
-import { isSafeHref, missingTextNote, openError } from '../app/utils/text.ts'
+import { isSafeHref, missingTextNote, openError, orderNote } from '../app/utils/text.ts'
 
 test('replace + insert', () => {
   const a = 'Price is 100 baht\nSigned'
@@ -104,4 +104,10 @@ test('a removed line is shown under the line before it, not inside the next one'
   assert.equal(ghosts[0]!.line, true)
   assert.equal(b.slice(0, ghosts[0]!.at), 'First line')
   assert.equal(ghosts[0]!.text.trim(), 'Second goes away')
+})
+
+test('the order note names both files, and warns when dates are too close to tell', () => {
+  const f = (name: string, lastModified: number) => new File(['x'], name, { lastModified })
+  assert.match(orderNote(f('a.docx', 0), f('b.docx', 86_400_000 * 40)), /Before: a\.docx, .*After: b\.docx/)
+  assert.match(orderNote(f('a.docx', 1000), f('b.docx', 5000)), /nearly the same date/)
 })

@@ -21,5 +21,13 @@ export function openError(name: string, e: unknown): string {
   return `${name} couldn't be opened. It may be damaged: open it in its own app, save it again, then retry.`
 }
 
+const fileDate = (f: File) => new Date(f.lastModified).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** Say how two files were put in order. Files saved within a minute of each other were likely downloaded together, so their dates prove little. */
+export function orderNote(before: File, after: File): string {
+  if (after.lastModified - before.lastModified < 60_000) return 'These files have nearly the same date, so check that Before is the old version.'
+  return `Ordered by file date. Before: ${before.name}, ${fileDate(before)}. After: ${after.name}, ${fileDate(after)}.`
+}
+
 export const fileSize = ({ size }: File) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`

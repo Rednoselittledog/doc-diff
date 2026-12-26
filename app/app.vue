@@ -60,7 +60,11 @@ const picker = ref<HTMLInputElement>()
 let pickSide: Side | undefined
 function choose(side?: Side) { pickSide = side; picker.value?.click() }
 const dragging = shallowRef<File>()
-const notice = shallowRef<{ text: string, undo?: () => void }>()
+const notice = shallowRef<{ text: string, act?: { label: string, run: () => void }, pair?: readonly [File, File] }>()
+watch([oldFile, newFile], ([o, n]) => { // a note about a pair goes once the pair changes
+  const pair = notice.value?.pair
+  if (pair && (pair[0] !== o || pair[1] !== n)) notice.value = undefined
+})
 const showTray = computed(() => files.value.some(f => f !== oldFile.value && f !== newFile.value))
 
 watch(showTray, (on) => { if (on) filesOpen.value = true }) // extra files must never land in a hidden panel
@@ -94,12 +98,23 @@ function addFiles(list: File[], side?: Side) {
     if (!added.includes(known ?? f)) added.push(known ?? f)
   }
   if (!added.length) return
+  // On the start page a drop is a new comparison: the dates alone decide which file is which.
+  const fresh = atHome.value || (!oldFile.value && !newFile.value)
+  if (atHome.value && added.length > 1) oldFile.value = newFile.value = undefined
   home.value = false
   files.value = [...files.value, ...added.filter(f => !files.value.includes(f))]
   if (side && added.length === 1) return assign(added[0]!, side)
   const waiting = added.filter(f => f !== oldFile.value && f !== newFile.value).sort((x, y) => x.lastModified - y.lastModified)
   if (!oldFile.value) oldFile.value = waiting.shift()
   if (!newFile.value) newFile.value = waiting.shift()
+  if (!fresh || !oldFile.value || !newFile.value || !added.some(f => f === oldFile.value || f === newFile.value)) return
+  if (oldFile.value.lastModified > newFile.value.lastModified) swap()
+  const placed = [oldFile.value, newFile.value] as const
+  notice.value = {
+    text: [notice.value?.text, orderNote(...placed)].filter(Boolean).join(' '),
+    act: { label: 'Swap', run: swap },
+    pair: placed,
+  }
 }
 function removeFile(f: File) {
   const before = [files.value, oldFile.value, newFile.value] as const
@@ -108,7 +123,7 @@ function removeFile(f: File) {
   if (newFile.value === f) newFile.value = undefined
   notice.value = {
     text: `Removed ${f.name}.`,
-    undo: () => { [files.value, oldFile.value, newFile.value] = [[...before[0]], before[1], before[2]]; notice.value = undefined },
+    act: { label: 'Undo', run: () => { [files.value, oldFile.value, newFile.value] = [[...before[0]], before[1], before[2]]; notice.value = undefined } },
   }
 }
 function onDrop(e: DragEvent, side?: Side) {
@@ -153,6 +168,7 @@ async function loadExample(name: Example) {
       return new File([await res.blob()], file, { lastModified: i + 1 })
     }))
     addFiles(list)
+    notice.value = undefined // the examples have no real dates to report
     // Asked for while other files fill the slots: the example takes their place, and they wait in the tray.
     const known = (f: File) => files.value.find(x => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified)
     oldFile.value = known(list[0]!)
@@ -448,10 +464,10 @@ const setView = pickMode(view)
 
       <Guide ref="guide" @example="loadExample" />
       <input ref="picker" type="file" multiple hidden :accept="ACCEPT" @change="onPick">
-      <StartScreen v-if="atHome" :loading="loadingExample" :files="files.length" @choose="choose()" @example="loadExample" @back="home = false" />
+      <StartScreen v-if="atHome" :loading="loadingExample" :files="files.length" :dragging="fileDrag" @choose="choose()" @example="loadExample" @back="home = false" />
       <p v-if="atHome && notice" role="status" class="panel fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-xl items-center gap-2 rounded-2xl px-4 py-3 text-sm shadow-lg">
         <span class="flex-1">{{ notice.text }}</span>
-        <Button v-if="notice.undo" size="sm" @click="notice.undo">Undo</Button>
+        <Button v-if="notice.act" size="sm" @click="notice.act.run">{{ notice.act.label }}</Button>
         <Button size="sm" variant="ghost" @click="notice = undefined">Dismiss</Button>
       </p>
 
@@ -542,7 +558,7 @@ const setView = pickMode(view)
             <p v-if="error" role="alert" class="mt-3 rounded-2xl bg-destructive/15 px-4 py-3 text-sm">{{ msg }}</p>
             <p v-if="notice" role="status" class="mt-3 flex items-center gap-2 text-sm">
               {{ notice.text }}
-              <Button v-if="notice.undo" size="xs" variant="outline" @click="notice.undo">Undo</Button>
+              <Button v-if="notice.act" size="xs" variant="outline" @click="notice.act.run">{{ notice.act.label }}</Button>
               <Button size="xs" variant="ghost" @click="notice = undefined">Dismiss</Button>
             </p>
             <div v-if="warnings.length" role="alert" class="mt-3 rounded-2xl bg-before/20 px-4 py-3 text-sm">
@@ -628,7 +644,7 @@ const setView = pickMode(view)
         </Card>
       </main>
 
-      <div v-if="dragOn" class="fixed inset-x-4 bottom-4 z-40 mx-auto grid h-[45vh] max-w-[1768px] grid-cols-2 gap-4">
+      <div v-if="dragOn && !atHome" class="fixed inset-x-4 bottom-4 z-40 mx-auto grid h-[45vh] max-w-[1768px] grid-cols-2 gap-4">
         <div
           v-for="z in zones" :key="z.side"
           class="flex flex-col items-center justify-center gap-1 rounded-3xl p-4 text-center shadow-2xl transition-[scale] duration-200"
