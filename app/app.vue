@@ -36,8 +36,6 @@ const warnings = ref<string[]>([])
 const busy = ref(false)
 const both = computed(() => !!oldFile.value && !!newFile.value)
 const showPanes = computed(() => view.value === 'doc' || !both.value) // a lone file is always shown as its pages
-const stopped = ref(false)
-const progress = ref({ step: '', percent: 0 })
 const oldBody = ref<HTMLElement>()
 const newBody = ref<HTMLElement>()
 const oldEl = ref<HTMLElement>()
@@ -214,14 +212,6 @@ function fitWidth() {
 
 watch(atHome, (on) => { if (!on && unfitted) nextTick(fitWidth) })
 
-/** Give up on the running comparison; whatever pages are already drawn stay readable. */
-function cancel() {
-  token++
-  worker?.terminate()
-  busy.value = false
-  stopped.value = true
-}
-
 // Overlay: at once for a comparison, only if it takes a while for one file; up long enough not to flash, then it fades.
 const loading = ref(false)
 let overlayTimer: ReturnType<typeof setTimeout> | undefined
@@ -229,7 +219,7 @@ let shownAt = 0
 watch(busy, (on) => {
   clearTimeout(overlayTimer)
   if (on && !loading.value) overlayTimer = setTimeout(() => { loading.value = true; shownAt = performance.now() }, both.value ? 0 : 400)
-  if (!on && loading.value) overlayTimer = setTimeout(() => { loading.value = false }, stopped.value || error.value ? 0 : 700 - (performance.now() - shownAt))
+  if (!on && loading.value) overlayTimer = setTimeout(() => { loading.value = false }, error.value ? 0 : 700 - (performance.now() - shownAt))
 })
 
 const drawn = new Map<File, HTMLElement>() // finished pages of the files in use, so adding the second file doesn't redraw the first
@@ -243,8 +233,7 @@ async function run() {
   clearMirror()
   highlights()?.delete('current')
   changes.value = null
-  error.value = stopped.value = false
-  progress.value = { step: a && b ? 'Opening files…' : `Opening ${(a ?? b)?.name}…`, percent: 0 }
+  error.value = false
   warnings.value = []
   msg.value = ''
   if (textEl.value) textEl.value.innerHTML = ''
@@ -264,43 +253,32 @@ async function run() {
     }
     if (view.value === 'doc' || !a || !b) {
       const wanted = () => my === token
-      // Drawing pages is most of the work, so it fills the first 90%; finding the changes is the rest.
-      const pages = [a, b].map(f => ({ done: 0, total: f && !drawn.has(f) ? 1 : 0 }))
-      const onPage = (i: number) => (done: number, total: number) => {
-        if (!wanted()) return
-        pages[i] = { done, total }
-        const [d, t] = [pages[0]!.done + pages[1]!.done, pages[0]!.total + pages[1]!.total]
-        progress.value = { step: `Drawing page ${d} of ${t}`, percent: Math.max(progress.value.percent, Math.round(d / t * 90)) }
-      }
-      const draw = async (f: File | undefined, el: HTMLElement, i: number) => {
+      const draw = async (f: File | undefined, el: HTMLElement) => {
         const ready = f && drawn.get(f)
         // A fresh host otherwise, so a superseded run can't append into the current view.
         const host = ready ?? document.createElement('div')
         if (ready) removeMarks(ready)
         if (el.firstChild !== host) el.replaceChildren(host)
         if (!f || ready) return host
-        await named(f, renderDoc(f, host, wanted, onPage(i)))
+        await named(f, renderDoc(f, host, wanted))
         if (wanted()) drawn.set(f, host)
         return host
       }
-      const [ha, hb] = await Promise.all([draw(a, oldEl.value!, 0), draw(b, newEl.value!, 1), checkText()])
+      const [ha, hb] = await Promise.all([draw(a, oldEl.value!), draw(b, newEl.value!), checkText()])
       if (my !== token) return
       fitWidth()
       if (!a || !b) return
       const ta = indexText(ha), tb = indexText(hb)
-      progress.value = { step: 'Finding what changed…', percent: 92 }
       const r = await inWorker<ReturnType<typeof diffRanges>>(ta.text, tb.text)
       if (my !== token) return
       if (r.coarse) warnings.value.push('These files differ a lot, so parts are compared line by line. Are they two versions of the same document?')
       ctx = { ia: applyMarks(ta.segs, r.del, 'del'), ib: applyMarks(tb.segs, r.ins, 'ins', r.ghosts), common: r.common, blocks: r.blocks }
       changes.value = r.changes
-      progress.value = { step: 'Done', percent: 100 }
     }
     else {
       const [pa, pb] = await checkText()
       if (my !== token) return
       const ta = cleanText(pa!.join('\n')), tb = cleanText(pb!.join('\n'))
-      progress.value = { step: 'Finding what changed…', percent: 50 }
       const markup = await inWorker<string>(ta, tb, {
         names: [a.name, b.name],
         context: fullText.value ? 1e9 : 3,
@@ -310,7 +288,6 @@ async function run() {
       textEl.value!.innerHTML = markup // diff2html escapes the document text
       snapTextHighlights(textEl.value!)
       if (ta === tb) changes.value = 0
-      progress.value = { step: 'Done', percent: 100 }
     }
     // Two files, compared: give the room to the documents. With more files waiting, the tray stays in reach.
     if (!keepOpen.value && !showTray.value) filesOpen.value = false
@@ -538,11 +515,7 @@ const setView = pickMode(view)
                 </CollapsibleTrigger>
               </div>
             </div>
-            <p v-if="stopped" role="status" class="mt-3 flex items-center gap-3 rounded-2xl bg-muted px-4 py-3 text-sm">
-              {{ both ? 'Stopped before the changes were found.' : 'Stopped before the whole file was open.' }}
-              <Button @click="run">{{ both ? 'Compare again' : 'Open again' }}</Button>
-            </p>
-            <p v-else-if="error" role="alert" class="mt-3 rounded-2xl bg-destructive/15 px-4 py-3 text-sm">{{ msg }}</p>
+            <p v-if="error" role="alert" class="mt-3 rounded-2xl bg-destructive/15 px-4 py-3 text-sm">{{ msg }}</p>
             <p v-if="notice" role="status" class="mt-3 flex items-center gap-2 text-sm">
               {{ notice.text }}
               <Button v-if="notice.undo" size="xs" variant="outline" @click="notice.undo">Undo</Button>
@@ -555,13 +528,11 @@ const setView = pickMode(view)
         </Card>
         </Collapsible>
 
-        <div class="relative">
-        <Transition name="overlay">
-          <CompareOverlay v-if="loading" :title="both ? 'Comparing your files' : 'Opening your file'" v-bind="progress" @cancel="cancel" />
-        </Transition>
+        <p role="status" class="sr-only">{{ loading ? 'Processing…' : '' }}</p>
         <div v-show="showPanes" class="grid gap-4" :class="collapsed ? 'grid-cols-[3rem_1fr]' : 'lg:grid-cols-2'">
           <!-- Old document -->
-          <Card class="pane panel min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${oldMode}`">
+          <Card class="pane panel relative min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${oldMode}`">
+            <CompareOverlay :on="loading && !!oldFile && !collapsed" />
             <div v-if="collapsed" class="flex h-full flex-col items-center gap-3 py-2">
               <Tooltip>
                 <TooltipTrigger as-child>
@@ -605,7 +576,8 @@ const setView = pickMode(view)
           </Card>
 
           <!-- New document -->
-          <Card class="pane panel min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${newMode}`">
+          <Card class="pane panel relative min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${newMode}`">
+            <CompareOverlay :on="loading && !!newFile" />
             <div class="flex min-h-13 flex-wrap items-center gap-2 bg-linear-to-r from-after/20 dark:from-after/10 to-transparent px-4 py-2.5">
               <Badge class="bg-after text-after-foreground">After</Badge>
               <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ newFile?.name ?? '—' }}</span>
@@ -626,10 +598,10 @@ const setView = pickMode(view)
           </Card>
         </div>
 
-        <Card v-show="!showPanes" class="panel min-h-96 gap-0 overflow-hidden rounded-3xl py-0 ring-0">
+        <Card v-show="!showPanes" class="panel relative min-h-96 gap-0 overflow-hidden rounded-3xl py-0 ring-0">
+          <CompareOverlay :on="loading" />
           <div ref="textEl" />
         </Card>
-        </div>
       </main>
 
       <div v-if="dragOn" class="fixed inset-x-4 bottom-4 z-40 mx-auto grid h-[45vh] max-w-[1768px] grid-cols-2 gap-4">

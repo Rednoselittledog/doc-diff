@@ -35,24 +35,21 @@ export async function pageTexts(file: File): Promise<string[]> {
 export const cleanText = (t: string) =>
   t.replace(/\r/g, '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n') + '\n'
 
-/**
- * Render the document with its real layout into `el`; stops early once `wanted` says no.
- * `onPage` reports pages finished out of the total (Word and text files count as one page).
- */
-export async function renderDoc(file: File, el: HTMLElement, wanted: () => boolean, onPage: (done: number, total: number) => void) {
+/** Render the document with its real layout into `el`; stops early once `wanted` says no. */
+export async function renderDoc(file: File, el: HTMLElement, wanted: () => boolean) {
   const ext = extOf(file)
   if (ext === 'docx') {
     // renderAltChunks off: embedded HTML would run its scripts in this page's origin.
     await renderAsync(file, el, el, { inWrapper: true, ignoreLastRenderedPageBreak: true, renderAltChunks: false })
     for (const a of el.querySelectorAll('a[href]')) if (!isSafeHref(a.getAttribute('href')!)) a.removeAttribute('href')
-    return onPage(1, 1)
+    return
   }
   if (ext === 'txt') {
     const pre = document.createElement('pre')
     pre.className = 'txt-page'
     pre.textContent = await file.text()
     el.append(pre)
-    return onPage(1, 1)
+    return
   }
   if (ext !== 'pdf') throw new Error(UNSUPPORTED)
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
@@ -79,7 +76,6 @@ export async function renderDoc(file: File, el: HTMLElement, wanted: () => boole
     // 'print' because 'display' waits for screen frames, which stop while the tab is in the background.
     await page.render({ canvas, viewport, transform: [k, 0, 0, k, 0, 0], intent: 'print' }).promise
     await new pdfjs.TextLayer({ textContentSource: await page.getTextContent(), container: layer, viewport }).render()
-    onPage(p, pdf.numPages)
   }
 }
 
