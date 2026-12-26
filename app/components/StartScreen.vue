@@ -1,0 +1,118 @@
+<script setup lang="ts">
+import { FolderOpen, Sparkles } from 'lucide-vue-next'
+
+defineProps<{ loading: boolean }>()
+const emit = defineEmits<{ choose: [], example: [] }>()
+const root = ref<HTMLElement>()
+
+// The two sheets lean towards the pointer.
+function lean(e: PointerEvent) {
+  const el = root.value!, r = el.getBoundingClientRect()
+  el.style.setProperty('--mx', String((e.clientX - r.left) / r.width - 0.5))
+  el.style.setProperty('--my', String((e.clientY - r.top) / r.height - 0.5))
+}
+</script>
+
+<template>
+  <section ref="root" class="start" @pointermove="lean">
+    <SeaPaint />
+
+    <div class="copy">
+      <h2 class="headline"><span>See what</span> <mark>changed</mark></h2>
+      <p class="mx-auto mt-7 max-w-md text-base text-pretty sm:text-lg">
+        Add the old and new version of a document. Every edit is marked on the real page.
+      </p>
+      <div class="mt-7 flex flex-wrap justify-center gap-3">
+        <Button class="h-13 bg-white px-7 text-base text-[#021226] hover:bg-white/90" @click="emit('choose')"><FolderOpen class="size-5" />Choose files</Button>
+        <Button variant="ghost" class="glass h-13 px-7 text-base" :disabled="loading" @click="emit('example')"><Sparkles class="size-5" />Try an example</Button>
+      </div>
+      <p class="mt-5 text-sm"><span class="pointer-coarse:hidden">or drop them anywhere · </span>Word, PDF, TXT · files stay on this device</p>
+    </div>
+
+    <!-- The same rental agreement as the example files. -->
+    <div class="sheets" aria-hidden="true">
+      <div class="sheet before" lang="th">
+        <span class="tag bg-before text-before-foreground">Before</span>
+        <b>สัญญาเช่าห้องพัก</b>
+        <p>ผู้เช่าชำระค่าเช่าเดือนละ <del>5,000</del> บาท ภายในวันที่ <del>5</del> ของทุกเดือน</p>
+        <p>สัญญานี้มีระยะเวลา <del>หนึ่ง</del>ปี นับจากวันที่ลงนาม</p>
+        <p>ผู้เช่าดูแลทรัพย์สินในห้องให้อยู่ในสภาพดี</p>
+      </div>
+      <div class="sheet after" lang="th">
+        <span class="tag bg-after text-after-foreground">After</span>
+        <b>สัญญาเช่าห้องพัก</b>
+        <p>ผู้เช่าชำระค่าเช่าเดือนละ <ins>5,500</ins> บาท ภายในวันที่ <ins>10</ins> ของทุกเดือน</p>
+        <p>สัญญานี้มีระยะเวลา <ins>สอง</ins>ปี นับจากวันที่ลงนาม</p>
+        <p><ins>ห้ามเลี้ยงสัตว์ทุกชนิดในห้องพัก</ins></p>
+        <p>ผู้เช่าดูแลทรัพย์สินในห้องให้อยู่ในสภาพดี</p>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.start {
+  --mx: 0; --my: 0;
+  position: relative; isolation: isolate; overflow: hidden;
+  min-height: 100svh; margin-top: -3.5rem; /* the paint runs under the header */
+  padding: clamp(8rem, 24vh, 14rem) 1rem 6rem;
+  text-align: center; color: #fff;
+  background: radial-gradient(50% 60% at 85% 30%, #04b3b8, transparent), radial-gradient(50% 60% at 10% 70%, #0b7f86, transparent), #021226;
+}
+/* Dark water behind the words keeps them readable wherever the paint turns bright. */
+.start::before {
+  content: ''; position: absolute; inset: 0; z-index: -2;
+  background: radial-gradient(44rem 30rem at 50% 42%, rgb(2 14 32 / 0.78) 45%, transparent);
+}
+
+.copy { position: relative; max-width: 44rem; margin: 0 auto; }
+.headline {
+  font: 600 clamp(3.4rem, 10vw, 7.5rem)/0.95 var(--font-heading); letter-spacing: -0.05em;
+  animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.headline mark {
+  display: block; padding-bottom: 0.12em; font-family: 'Fraunces', var(--font-heading); letter-spacing: -0.04em;
+  background: linear-gradient(95deg, #45d5ea, #5cf0b8 70%); background-clip: text; color: transparent;
+}
+/* Glass carries no colour of its own, only the blurred paint and a lit edge. */
+.glass { color: #fff; backdrop-filter: blur(14px) saturate(1.4); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.16); }
+.glass:hover { color: #fff; background: rgb(255 255 255 / 0.14); }
+
+.sheets { position: absolute; inset: 0; z-index: -1; perspective: 1100px; pointer-events: none; }
+.sheet {
+  position: absolute; top: 24%; width: clamp(200px, 19vw, 270px); padding: 2rem 1.25rem 1.5rem; text-align: left;
+  font: 400 0.8rem/1.75 var(--font-sans); color: #1d2b36; background: linear-gradient(160deg, #fff, #eaf3f5); border-radius: 10px;
+  box-shadow: 0 40px 60px -24px rgb(0 8 24 / 0.7), 0 2px 0 #fff inset;
+  transform-style: preserve-3d;
+  transform: rotateY(calc(var(--ry) + var(--mx) * 22deg)) rotateX(calc(6deg - var(--my) * 18deg)) rotateZ(var(--rz));
+  transition: transform 0.3s ease-out; animation: float 4.4s ease-in-out infinite alternate;
+}
+/* More pages behind the first, so each document has real depth when it turns. */
+.sheet::before, .sheet::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; background: #d5e4e6; transform: translateZ(-14px);
+  box-shadow: 0 0 0 1px rgb(2 18 38 / 0.12);
+}
+.sheet::after { background: #b4cdd2; transform: translateZ(-28px); }
+.sheet.before { left: max(3rem, calc(50% - 38rem)); --ry: 24deg; --rz: -7deg; }
+.sheet.after { right: max(3rem, calc(50% - 38rem)); --ry: -24deg; --rz: 6deg; animation-delay: -2.2s; }
+.sheet b { display: block; margin-bottom: 0.5rem; font-size: 1.05rem; }
+.sheet p { margin-top: 0.4rem; }
+.sheet del, .sheet ins { padding: 0 0.15em; border-radius: 3px; text-decoration: none; }
+.sheet del { background: var(--del-bg); }
+.sheet ins { background: var(--ins-bg); }
+.tag { position: absolute; transform: translateZ(18px); top: -0.8rem; left: 1rem; padding: 0.1rem 0.75rem; border-radius: 99px; font-weight: 600; }
+
+/* No room beside the headline: the sheets move below it, overlapping. */
+@media (max-width: 1080px) {
+  .start { padding-top: 8rem; padding-bottom: 4rem; }
+  .sheets { position: relative; display: flex; justify-content: center; margin-top: 3rem; }
+  .sheet { position: relative; inset: auto !important; flex: 0 1 220px; min-width: 0; padding: 1.75rem 0.9rem 1rem; font-size: 0.72rem; }
+  .sheet.before { margin-right: -1rem; }
+}
+@keyframes float { to { translate: 0 -14px; } }
+@keyframes rise { from { translate: 0 24px; } }
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .headline { animation: none; }
+  .sheet { transition: none; }
+}
+</style>

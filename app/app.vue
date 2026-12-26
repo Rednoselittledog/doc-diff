@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { html as diffHtml } from 'diff2html'
-import { createTwoFilesPatch } from 'diff'
-import { useEventListener } from '@vueuse/core'
-import { ArrowDown, ArrowLeftRight, ArrowRight, ArrowUp, ChevronDown, ChevronUp, FileDiff, FileText, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
+import { useDebounceFn, useEventListener } from '@vueuse/core'
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, ChevronUp, FileDiff, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
 import type { Block, Common } from '~/utils/diff'
 import type { Anchor } from '~/utils/scroll'
 import type { Seg } from '~/utils/docs'
+import type { TextJob } from '~/workers/diff.worker'
 
 type View = 'doc' | 'side-by-side' | 'line-by-line'
 const ACCEPT = '.docx,.pdf,.txt'
@@ -16,13 +15,14 @@ const oldFile = shallowRef<File>()
 const newFile = shallowRef<File>()
 const view = ref<View>('doc')
 const fullText = ref(false)
-const oldMode = ref<'original' | 'del'>('original')
+const oldMode = ref<'original' | 'del'>('del')
 const newMode = ref<'diff' | 'original' | 'add'>('diff')
 const collapsed = ref(false)
 const syncSelection = ref(true)
 const syncScroll = ref(true)
 const syncZoom = ref(true)
 const filesOpen = ref(true)
+const keepOpen = ref(false) // set once the user works the files panel themselves; it stops closing on its own
 const zoomOld = ref(1)
 const zoomNew = ref(1)
 // Sync zoom: either pane's zoom drives the other. Equal values don't re-trigger, so no loop.
@@ -34,6 +34,8 @@ const changes = ref<number | null>(null)
 const error = ref(false)
 const warnings = ref<string[]>([])
 const busy = ref(false)
+const stopped = ref(false)
+const progress = ref({ step: '', percent: 0 })
 const oldBody = ref<HTMLElement>()
 const newBody = ref<HTMLElement>()
 const oldEl = ref<HTMLElement>()
@@ -50,12 +52,14 @@ const keepSpot = (body: Ref<HTMLElement | undefined>) => (z: number, prev: numbe
 watch(zoomOld, keepSpot(oldBody))
 watch(zoomNew, keepSpot(newBody))
 
-// ---- Files: everything added stays in `files`; two of them fill the Original / Revised slots ----
+// ---- Files: everything added stays in `files`; two of them fill the Before / After slots ----
 type Side = 'old' | 'new'
 const picker = ref<HTMLInputElement>()
 const dragging = shallowRef<File>()
 const notice = shallowRef<{ text: string, undo?: () => void }>()
 const showTray = computed(() => files.value.some(f => f !== oldFile.value && f !== newFile.value))
+
+watch(showTray, (on) => { if (on) filesOpen.value = true }) // extra files must never land in a hidden panel
 
 /** Put a file in a slot. If it already sits in the other slot, the two trade places. */
 function assign(f: File, side: Side) {
@@ -69,11 +73,19 @@ function swap() { [oldFile.value, newFile.value] = [newFile.value, oldFile.value
 function addFiles(list: File[], side?: Side) {
   notice.value = undefined
   const skipped = list.filter(f => !/\.(docx|pdf|txt)$/i.test(f.name))
-  if (skipped.length) notice.value = { text: `Skipped ${skipped.map(f => f.name).join(', ')}. ${UNSUPPORTED}` }
+  const empty = list.filter(f => !f.size && !skipped.includes(f))
+  if (skipped.length || empty.length) {
+    notice.value = {
+      text: [
+        skipped.length && `Skipped ${skipped.map(f => f.name).join(', ')}. ${UNSUPPORTED}`,
+        empty.length && `Skipped ${empty.map(f => f.name).join(', ')}: the file is empty.`,
+      ].filter(Boolean).join(' '),
+    }
+  }
   const same = (x: File, y: File) => x.name === y.name && x.size === y.size && x.lastModified === y.lastModified
   const added: File[] = []
   for (const f of list) {
-    if (skipped.includes(f)) continue
+    if (skipped.includes(f) || empty.includes(f)) continue
     const known = [...files.value, ...added].find(x => same(x, f))
     if (!added.includes(known ?? f)) added.push(known ?? f)
   }
@@ -97,8 +109,36 @@ function removeFile(f: File) {
 function onDrop(e: DragEvent, side?: Side) {
   const f = dragging.value
   dragging.value = undefined
+  fileDrag.value = false
   if (f) { if (side) assign(f, side) }
   else if (e.dataTransfer?.files.length) addFiles([...e.dataTransfer.files], side)
+}
+// While anything is dragged, two large targets show on screen, wherever the page is scrolled.
+const fileDrag = ref(false) // files dragged in from outside; dragover keeps firing, so silence means it ended
+const endFileDrag = useDebounceFn(() => { fileDrag.value = false }, 500)
+const over = ref<Side>()
+const dragOn = computed(() => !!dragging.value || fileDrag.value)
+watch(dragOn, (on) => { if (!on) over.value = undefined })
+// Next tick: changing the page inside dragstart makes Chrome cancel the drag.
+const startDrag = (f?: File) => setTimeout(() => { dragging.value = f })
+const zones = [
+  { side: 'old', name: 'Before', hint: 'the old version', cls: 'bg-before text-before-foreground' },
+  { side: 'new', name: 'After', hint: 'the new version', cls: 'bg-after text-after-foreground' },
+] as const
+
+const loadingExample = ref(false)
+async function loadExample() {
+  loadingExample.value = true
+  try {
+    const [before, after] = await Promise.all(['example-before.docx', 'example-after.docx'].map(async (name, i) => {
+      const res = await fetch(`${useRuntimeConfig().app.baseURL}${name}`)
+      if (!res.ok) throw new Error(name)
+      return new File([await res.blob()], name, { lastModified: i + 1 })
+    }))
+    addFiles([before!, after!])
+  }
+  catch { notice.value = { text: 'The example files could not be loaded. Check your connection and try again.' } }
+  finally { loadingExample.value = false }
 }
 function onPick(e: Event) {
   const input = e.target as HTMLInputElement
@@ -106,7 +146,10 @@ function onPick(e: Event) {
   input.value = '' // picking the same file again must fire change
 }
 // A drop anywhere on the page counts; without this a near miss makes the browser open the file and lose the work.
-useEventListener('dragover', (e: DragEvent) => e.preventDefault())
+useEventListener('dragover', (e: DragEvent) => {
+  e.preventDefault()
+  if (e.dataTransfer?.types.includes('Files')) { fileDrag.value = true; endFileDrag() }
+})
 useEventListener('drop', (e: DragEvent) => { e.preventDefault(); onDrop(e) })
 
 // Theme: saved choice, else system preference. shadcn-vue themes key off the `.dark` class.
@@ -114,6 +157,8 @@ const theme = ref<'light' | 'dark'>('light')
 onMounted(() => {
   let saved: string | null = null
   try { saved = localStorage.getItem('theme') } catch {}
+  // Two columns don't fit a phone; start with the single-column view there.
+  if (matchMedia('(max-width: 767px)').matches) view.value = 'line-by-line'
   theme.value = saved === 'dark' || saved === 'light' ? saved : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 })
 watch(theme, (t) => {
@@ -127,16 +172,49 @@ let ctx: { ia: Seg[], ib: Seg[], common: Common[], blocks: Block[] } | null = nu
 let anchors: Anchor[] | null = null // measured on demand, dropped when either document's size changes
 const current = ref(-1) // change last jumped to
 
+let worker: Worker | undefined
+function inWorker<T>(a: string, b: string, text?: TextJob) {
+  worker = new Worker(new URL('./workers/diff.worker.ts', import.meta.url), { type: 'module' })
+  const w = worker
+  return new Promise<T>((resolve, reject) => {
+    w.onmessage = (e) => { resolve(e.data); w.terminate() }
+    w.onerror = (e) => { reject(new Error(e.message.replace(/^Uncaught Error: /, '') || 'The comparison failed. Try again.')); w.terminate() }
+    w.postMessage({ a, b, text })
+  })
+}
+
+/** Start with whole pages in view: shrink until the widest page fits its pane, never enlarge. */
+function fitWidth() {
+  const fit = (body?: HTMLElement, zoom = 1) => {
+    const pages = [...body?.querySelectorAll('.docx-wrapper > section, .pdf-page') ?? []]
+    const widest = Math.max(0, ...pages.map(p => p.getBoundingClientRect().width / zoom))
+    return widest && body!.clientWidth ? Math.max(0.3, Math.min(1, Math.floor((body!.clientWidth - 34) / widest * 100) / 100)) : 1
+  }
+  const [a, b] = [fit(oldBody.value, zoomOld.value), fit(newBody.value, zoomNew.value)]
+  zoomOld.value = syncZoom.value ? Math.min(a, b) : a
+  zoomNew.value = syncZoom.value ? Math.min(a, b) : b
+}
+
+/** Give up on the running comparison; whatever pages are already drawn stay readable. */
+function cancel() {
+  token++
+  worker?.terminate()
+  busy.value = false
+  stopped.value = true
+}
+
 let token = 0
 async function run() {
   const [a, b] = [oldFile.value, newFile.value]
   const my = ++token
+  worker?.terminate() // a newer choice of files replaces the running comparison
   ctx = anchors = null
   current.value = -1
   clearMirror()
   highlights()?.delete('current')
   changes.value = null
-  error.value = false
+  error.value = stopped.value = false
+  progress.value = { step: 'Opening files…', percent: 0 }
   warnings.value = []
   msg.value = ''
   oldEl.value?.replaceChildren()
@@ -145,30 +223,58 @@ async function run() {
   if (!a || !b) { busy.value = false; return }
   busy.value = true
   try {
-    const [pa, pb] = await Promise.all([pageTexts(a), pageTexts(b)])
-    if (my !== token) return
-    warnings.value = [missingTextNote(a.name, pa), missingTextNote(b.name, pb)].filter(Boolean)
+    const named = <T,>(f: File, p: Promise<T>) => p.catch((e) => { throw new Error(openError(f.name, e)) })
+    const texts = Promise.all([named(a, pageTexts(a)), named(b, pageTexts(b))])
+    texts.catch(() => {}) // reported where it is awaited
+    const checkText = async () => {
+      const [pa, pb] = await texts
+      if (my === token) warnings.value = [missingTextNote(a.name, pa), missingTextNote(b.name, pb)].filter(Boolean)
+      return [pa, pb] as const
+    }
     if (view.value === 'doc') {
       // Render into fresh hosts so a superseded run can't append into the current view.
       const ha = document.createElement('div'), hb = document.createElement('div')
       oldEl.value!.replaceChildren(ha)
       newEl.value!.replaceChildren(hb)
-      await Promise.all([renderDoc(a, ha), renderDoc(b, hb)])
+      const wanted = () => my === token
+      // Drawing pages is most of the work, so it fills the first 90%; finding the changes is the rest.
+      const pages = [{ done: 0, total: 1 }, { done: 0, total: 1 }]
+      const onPage = (i: number) => (done: number, total: number) => {
+        if (!wanted()) return
+        pages[i] = { done, total }
+        const [d, t] = [pages[0]!.done + pages[1]!.done, pages[0]!.total + pages[1]!.total]
+        progress.value = { step: `Drawing page ${d} of ${t}`, percent: Math.max(progress.value.percent, Math.round(d / t * 90)) }
+      }
+      await Promise.all([
+        named(a, renderDoc(a, ha, wanted, onPage(0))), named(b, renderDoc(b, hb, wanted, onPage(1))), checkText(),
+      ])
       if (my !== token) return
       const ta = indexText(ha), tb = indexText(hb)
-      const r = diffRanges(ta.text, tb.text)
+      progress.value = { step: 'Finding what changed…', percent: 92 }
+      const r = await inWorker<ReturnType<typeof diffRanges>>(ta.text, tb.text)
+      if (my !== token) return
+      fitWidth()
+      if (r.coarse) warnings.value.push('These files differ a lot, so parts are compared line by line. Are they two versions of the same document?')
       ctx = { ia: applyMarks(ta.segs, r.del, 'del'), ib: applyMarks(tb.segs, r.ins, 'ins', r.ghosts), common: r.common, blocks: r.blocks }
       changes.value = r.changes
     }
     else {
+      const [pa, pb] = await checkText()
+      if (my !== token) return
       const ta = cleanText(pa.join('\n')), tb = cleanText(pb.join('\n'))
-      const patch = createTwoFilesPatch(a.name, b.name, ta, tb, '', '', { context: fullText.value ? 1e9 : 3 })
-      textEl.value!.innerHTML = diffHtml(patch, {
-        outputFormat: view.value, drawFileList: false, matching: 'lines', diffStyle: 'word', colorScheme: theme.value as never,
+      progress.value = { step: 'Finding what changed…', percent: 50 }
+      const markup = await inWorker<string>(ta, tb, {
+        names: [a.name, b.name],
+        context: fullText.value ? 1e9 : 3,
+        options: { outputFormat: view.value, drawFileList: false, matching: 'lines', diffStyle: 'word', colorScheme: theme.value as never },
       })
+      if (my !== token) return
+      textEl.value!.innerHTML = markup // diff2html escapes the document text
       snapTextHighlights(textEl.value!)
       if (ta === tb) changes.value = 0
     }
+    // Two files, compared: give the room to the documents. With more files waiting, the tray stays in reach.
+    if (!keepOpen.value && !showTray.value) filesOpen.value = false
   }
   catch (e) {
     if (my !== token) return
@@ -249,32 +355,34 @@ useEventListener('keydown', (e: KeyboardEvent) => {
 })
 
 // Selected mode = solid fill in the colour of what it shows, so the active option is obvious at a glance.
+const SEG = 'gap-0.5 rounded-full bg-muted p-1'
 const ON = {
-  primary: 'font-semibold data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
-  plain: 'font-semibold data-[state=on]:bg-foreground data-[state=on]:text-background data-[state=on]:hover:bg-foreground/90 data-[state=on]:hover:text-background',
-  del: 'font-semibold data-[state=on]:bg-red-600 data-[state=on]:text-white data-[state=on]:hover:bg-red-600/90 data-[state=on]:hover:text-white',
-  ins: 'font-semibold data-[state=on]:bg-emerald-600 data-[state=on]:text-white data-[state=on]:hover:bg-emerald-600/90 data-[state=on]:hover:text-white',
+  primary: 'rounded-full! border-0! font-medium data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground',
+  plain: 'rounded-full! border-0! font-medium data-[state=on]:bg-foreground data-[state=on]:text-background data-[state=on]:hover:bg-foreground/90 data-[state=on]:hover:text-background',
+  del: 'rounded-full! border-0! font-medium data-[state=on]:bg-[#ffb9ba] data-[state=on]:text-[#4a0d10] data-[state=on]:hover:bg-[#ffb9ba]/90 data-[state=on]:hover:text-[#4a0d10]',
+  ins: 'rounded-full! border-0! font-medium data-[state=on]:bg-[#abd9b4] data-[state=on]:text-[#0b3316] data-[state=on]:hover:bg-[#abd9b4]/90 data-[state=on]:hover:text-[#0b3316]',
 }
 
 // ToggleGroup emits undefined when the active item is clicked again; keep one option always selected.
 const pickMode = <T,>(target: Ref<T>) => (v: unknown) => { if (v) target.value = v as T }
 const setOldMode = pickMode(oldMode)
 const setNewMode = pickMode(newMode)
+const setView = pickMode(view)
 </script>
 
 <template>
   <TooltipProvider :delay-duration="300">
-    <div class="min-h-screen bg-background text-foreground">
-      <header class="sticky top-0 z-30 border-b bg-card/85 backdrop-blur">
+    <div class="app min-h-screen text-foreground">
+      <header class="sticky top-0 z-30" :class="files.length ? 'bg-background/80 backdrop-blur-lg' : 'text-white'">
         <div class="mx-auto flex h-14 max-w-[1800px] items-center gap-3 px-4">
-          <div class="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <FileDiff class="size-4" />
+          <div class="grid size-9 place-items-center rounded-xl bg-linear-to-br from-[#04b3b8] to-[#5cf0b8] text-[#021f1c]">
+            <FileDiff class="size-5" />
           </div>
           <div class="leading-tight">
-            <h1 class="font-heading text-sm font-semibold">Docs Diff</h1>
-            <p class="hidden text-xs text-muted-foreground sm:block">Compare Word, PDF and text files. Nothing leaves your browser.</p>
+            <h1 class="font-heading text-lg font-semibold">Docs Diff</h1>
+            <p v-if="files.length" class="hidden text-xs text-muted-foreground sm:block">Your files stay on this device</p>
           </div>
-          <div class="ml-auto">
+          <div v-if="files.length" class="ml-auto">
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button
@@ -292,80 +400,68 @@ const setNewMode = pickMode(newMode)
       </header>
 
       <input ref="picker" type="file" multiple hidden :accept="ACCEPT" @change="onPick">
-      <main class="mx-auto max-w-[1800px] space-y-4 p-4" :style="{ '--chrome': filesOpen ? (showTray ? '24rem' : '19rem') : '12rem' }">
+      <StartScreen v-if="!files.length" :loading="loadingExample" @choose="picker?.click()" @example="loadExample" />
+      <p v-if="!files.length && notice" role="status" class="panel fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-xl items-center gap-2 rounded-2xl px-4 py-3 text-sm shadow-lg">
+        <span class="flex-1">{{ notice.text }}</span>
+        <Button v-if="notice.undo" size="sm" @click="notice.undo">Undo</Button>
+        <Button size="sm" variant="ghost" @click="notice = undefined">Dismiss</Button>
+      </p>
+
+      <main v-show="files.length" class="mx-auto max-w-[1800px] space-y-4 p-4" :style="{ '--chrome': filesOpen ? (showTray ? '28.5rem' : '24.5rem') : '14.5rem' }">
         <Collapsible v-model:open="filesOpen" as-child>
-        <Card class="gap-0 py-0 shadow-sm">
-          <CardContent class="grid p-4">
+        <Card class="panel gap-0 rounded-3xl py-0 ring-0">
+          <CardContent class="grid grid-cols-1 p-4 sm:p-5">
             <CollapsibleContent class="collapse-anim">
               <div class="grid items-end gap-3 pb-4 md:grid-cols-[1fr_auto_1fr]">
                 <FileDrop
-                  :file="oldFile" label="Original (old)" :accept="ACCEPT" tone="old"
-                  @add="addFiles($event, 'old')" @dropped="onDrop($event, 'old')" @clear="oldFile = undefined" @drag="dragging = $event"
+                  :file="oldFile" label="Before (old version)" :accept="ACCEPT" tone="old"
+                  @add="addFiles($event, 'old')" @dropped="onDrop($event, 'old')" @clear="oldFile = undefined" @drag="startDrag"
                 />
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
-                      variant="outline" size="icon" class="justify-self-center md:mb-4" aria-label="Swap original and revised"
+                      variant="outline" size="icon" class="justify-self-center md:mb-4" aria-label="Swap before and after"
                       :disabled="!oldFile && !newFile" @click="swap"
                     >
                       <ArrowLeftRight class="rotate-90 md:rotate-0" />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Swap original and revised</TooltipContent>
+                  <TooltipContent>Swap before and after</TooltipContent>
                 </Tooltip>
                 <FileDrop
-                  :file="newFile" label="Revised (new)" :accept="ACCEPT" tone="new"
-                  @add="addFiles($event, 'new')" @dropped="onDrop($event, 'new')" @clear="newFile = undefined" @drag="dragging = $event"
+                  :file="newFile" label="After (new version)" :accept="ACCEPT" tone="new"
+                  @add="addFiles($event, 'new')" @dropped="onDrop($event, 'new')" @clear="newFile = undefined" @drag="startDrag"
                 />
               </div>
               <FileTray
-                v-if="showTray" :files="files" :old-file="oldFile" :new-file="newFile"
-                @use="assign" @remove="removeFile" @drag="dragging = $event"
+                v-if="showTray" :files="files" :old-file="oldFile" :new-file="newFile" :dragging="dragging"
+                @use="assign" @remove="removeFile" @drag="startDrag"
               />
-              <Separator class="mb-4" />
-            </CollapsibleContent>
-
-            <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <button
-                v-if="!filesOpen" type="button"
-                class="flex min-w-0 max-w-full items-center gap-2 rounded-md px-1 text-sm hover:bg-muted"
-                title="Change files" @click="filesOpen = true"
-              >
-                <FileText class="size-4 shrink-0 text-red-600 dark:text-red-400" />
-                <span class="max-w-[18rem] truncate font-medium">{{ oldFile?.name ?? 'No original' }}</span>
-                <ArrowRight class="size-4 shrink-0 text-primary" />
-                <FileText class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span class="max-w-[18rem] truncate font-medium">{{ newFile?.name ?? 'No revision' }}</span>
-              </button>
-              <div class="flex items-center gap-2">
-                <Label for="view" class="text-muted-foreground">View</Label>
-                <Select v-model="view">
-                  <SelectTrigger id="view" size="sm" class="w-40">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="doc">Document</SelectItem>
-                    <SelectItem value="side-by-side">Text · split</SelectItem>
-                    <SelectItem value="line-by-line">Text · unified</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <template v-if="view === 'doc'">
-                <div class="flex items-center gap-2">
-                  <Switch id="sync-sel" v-model="syncSelection" />
-                  <Label for="sync-sel">Sync selection</Label>
-                </div>
+              <div v-if="view === 'doc'" role="group" aria-labelledby="sync-label" class="flex flex-wrap items-center gap-x-4 gap-y-2 pb-4">
+                <span id="sync-label" class="text-sm text-muted-foreground">Move together</span>
                 <div class="flex items-center gap-2">
                   <Switch id="sync-scroll" v-model="syncScroll" />
-                  <Label for="sync-scroll">Sync scrolling</Label>
+                  <Label for="sync-scroll">Scroll</Label>
                 </div>
                 <div class="flex items-center gap-2">
                   <Switch id="sync-zoom" v-model="syncZoom" />
-                  <Label for="sync-zoom">Sync zoom</Label>
+                  <Label for="sync-zoom">Zoom</Label>
                 </div>
-              </template>
-              <div v-else class="flex items-center gap-2">
+                <div class="flex items-center gap-2">
+                  <Switch id="sync-sel" v-model="syncSelection" />
+                  <Label for="sync-sel">Selection</Label>
+                </div>
+              </div>
+            </CollapsibleContent>
+
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <ToggleGroup type="single" size="sm" :class="SEG" :model-value="view" aria-label="View" @update:model-value="setView">
+                <ToggleGroupItem value="doc" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">Document</ToggleGroupItem>
+                <ToggleGroupItem value="side-by-side" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">Text, two columns</ToggleGroupItem>
+                <ToggleGroupItem value="line-by-line" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">Text, one column</ToggleGroupItem>
+              </ToggleGroup>
+
+              <div v-if="view !== 'doc'" class="flex items-center gap-2">
                 <Switch id="full-text" v-model="fullText" />
                 <Label for="full-text">Show full document</Label>
               </div>
@@ -374,11 +470,8 @@ const setNewMode = pickMode(newMode)
                 <template v-if="view === 'doc'">
                   <span class="flex items-center gap-1.5"><i class="legend del" />Deleted</span>
                   <span class="flex items-center gap-1.5"><i class="legend ins" />Added</span>
-                  <span v-if="syncSelection" class="flex items-center gap-1.5"><i class="legend mirror" />Matching selection</span>
                 </template>
-                <span v-if="busy" class="text-foreground">Comparing…</span>
-                <span v-else-if="error" class="font-medium text-destructive">{{ msg }}</span>
-                <Badge v-else-if="changes || (changes === 0 && !warnings.length)" :variant="changes ? 'default' : 'outline'">
+                <Badge v-if="!busy && (changes || (changes === 0 && !warnings.length))" class="h-7 px-3 text-sm" :variant="changes ? 'default' : 'outline'">
                   {{ !changes ? 'No differences' : current >= 0 ? `${current + 1} of ${changes}` : `${changes} change${changes > 1 ? 's' : ''}` }}
                 </Badge>
                 <ButtonGroup v-if="view === 'doc' && changes" aria-label="Jump between changes">
@@ -389,25 +482,27 @@ const setNewMode = pickMode(newMode)
                     <ArrowDown />
                   </Button>
                 </ButtonGroup>
-                <Tooltip>
-                  <TooltipTrigger as-child>
-                    <CollapsibleTrigger as-child>
-                      <Button variant="ghost" size="icon-sm" :aria-label="filesOpen ? 'Hide file pickers' : 'Show file pickers'">
-                        <ChevronUp v-if="filesOpen" />
-                        <ChevronDown v-else />
-                      </Button>
-                    </CollapsibleTrigger>
-                  </TooltipTrigger>
-                  <TooltipContent>{{ filesOpen ? 'Hide' : 'Show' }} file pickers</TooltipContent>
-                </Tooltip>
+                <CollapsibleTrigger as-child>
+                  <Button variant="outline" size="sm" @click="keepOpen = true">
+                    {{ filesOpen ? 'Hide files and options' : 'Files and options' }}
+                    <ChevronUp v-if="filesOpen" />
+                    <ChevronDown v-else />
+                  </Button>
+                </CollapsibleTrigger>
               </div>
             </div>
+            <ProgressTrail v-if="busy" v-bind="progress" @cancel="cancel" />
+            <p v-else-if="stopped" role="status" class="mt-3 flex items-center gap-3 rounded-2xl bg-muted px-4 py-3 text-sm">
+              Stopped before the changes were found.
+              <Button @click="run">Compare again</Button>
+            </p>
+            <p v-else-if="error" role="alert" class="mt-3 rounded-2xl bg-destructive/15 px-4 py-3 text-sm">{{ msg }}</p>
             <p v-if="notice" role="status" class="mt-3 flex items-center gap-2 text-sm">
               {{ notice.text }}
               <Button v-if="notice.undo" size="xs" variant="outline" @click="notice.undo">Undo</Button>
               <Button size="xs" variant="ghost" @click="notice = undefined">Dismiss</Button>
             </p>
-            <div v-if="warnings.length" role="alert" class="mt-3 rounded-md bg-amber-500/15 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+            <div v-if="warnings.length" role="alert" class="mt-3 rounded-2xl bg-before/20 px-4 py-3 text-sm">
               <p v-for="w in warnings" :key="w">{{ w }}</p>
             </div>
           </CardContent>
@@ -416,34 +511,34 @@ const setNewMode = pickMode(newMode)
 
         <div v-show="view === 'doc'" class="grid gap-4" :class="collapsed ? 'grid-cols-[3rem_1fr]' : 'lg:grid-cols-2'">
           <!-- Old document -->
-          <Card class="pane min-w-0 gap-0 overflow-hidden py-0 shadow-sm" :class="`mode-${oldMode}`">
+          <Card class="pane panel min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${oldMode}`">
             <div v-if="collapsed" class="flex h-full flex-col items-center gap-3 py-2">
               <Tooltip>
                 <TooltipTrigger as-child>
-                  <Button variant="ghost" size="icon-sm" aria-label="Expand old document" :aria-expanded="false" @click="collapsed = false">
+                  <Button variant="ghost" size="icon-sm" aria-label="Expand before document" :aria-expanded="false" @click="collapsed = false">
                     <PanelLeftOpen />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="right">Show old document</TooltipContent>
+                <TooltipContent side="right">Show before document</TooltipContent>
               </Tooltip>
-              <span class="text-xs font-medium text-muted-foreground [writing-mode:vertical-rl]">Old · {{ oldFile?.name ?? 'no file' }}</span>
+              <span class="text-xs font-medium text-muted-foreground [writing-mode:vertical-rl]">Before · {{ oldFile?.name ?? 'no file' }}</span>
             </div>
             <template v-else>
-              <div class="flex flex-wrap items-center gap-2 border-b border-t-2 border-t-red-500 bg-red-500/5 px-3 py-2">
+              <div class="flex flex-wrap items-center gap-2 bg-linear-to-r from-before/20 to-transparent px-4 py-2.5">
                 <Tooltip>
                   <TooltipTrigger as-child>
-                    <Button variant="ghost" size="icon-sm" aria-label="Collapse old document" :aria-expanded="true" @click="collapsed = true">
+                    <Button variant="ghost" size="icon-sm" aria-label="Collapse before document" :aria-expanded="true" @click="collapsed = true">
                       <PanelLeftClose />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Hide old document</TooltipContent>
+                  <TooltipContent>Hide before document</TooltipContent>
                 </Tooltip>
-                <Badge class="border-transparent bg-red-500/15 text-red-700 dark:text-red-300">Old</Badge>
+                <Badge class="bg-before text-before-foreground">Before</Badge>
                 <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ oldFile?.name ?? '—' }}</span>
-                <ZoomControl v-model="zoomOld" label="old document" />
-                <ToggleGroup type="single" variant="outline" size="sm" :model-value="oldMode" aria-label="Old document display" @update:model-value="setOldMode">
-                  <ToggleGroupItem value="original" :class="ON.plain">Original</ToggleGroupItem>
-                  <ToggleGroupItem value="del" :class="ON.del">Show deletions</ToggleGroupItem>
+                <ZoomControl v-model="zoomOld" label="before document" />
+                <ToggleGroup type="single" size="sm" :class="SEG" :model-value="oldMode" aria-label="Before document display" @update:model-value="setOldMode">
+                  <ToggleGroupItem value="del" :class="ON.del">Deletions</ToggleGroupItem>
+                  <ToggleGroupItem value="original" :class="ON.plain">No marks</ToggleGroupItem>
                 </ToggleGroup>
               </div>
             </template>
@@ -454,7 +549,7 @@ const setNewMode = pickMode(newMode)
               <div ref="oldEl" :style="{ zoom: zoomOld }" />
               <div v-if="!oldFile" class="empty">
                 <div>
-                  <p>{{ newFile ? 'Now add the original document' : 'Drop two or more files anywhere on this page' }}</p>
+                  <p>{{ newFile ? 'Now add the old version' : 'Drop two versions of a document anywhere on this page' }}</p>
                   <Button variant="outline" size="sm" class="mt-3" @click="picker?.click()">Choose files</Button>
                 </div>
               </div>
@@ -462,29 +557,41 @@ const setNewMode = pickMode(newMode)
           </Card>
 
           <!-- New document -->
-          <Card class="pane min-w-0 gap-0 overflow-hidden py-0 shadow-sm" :class="`mode-${newMode}`">
-            <div class="flex flex-wrap items-center gap-2 border-b border-t-2 border-t-emerald-500 bg-emerald-500/5 px-3 py-2">
-              <Badge class="border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">New</Badge>
+          <Card class="pane panel min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${newMode}`">
+            <div class="flex flex-wrap items-center gap-2 bg-linear-to-r from-after/20 to-transparent px-4 py-2.5">
+              <Badge class="bg-after text-after-foreground">After</Badge>
               <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ newFile?.name ?? '—' }}</span>
-              <ZoomControl v-model="zoomNew" label="new document" />
-              <ToggleGroup type="single" variant="outline" size="sm" :model-value="newMode" aria-label="New document display" @update:model-value="setNewMode">
-                <ToggleGroupItem value="diff" :class="ON.primary">Show diff</ToggleGroupItem>
-                <ToggleGroupItem value="original" :class="ON.plain">Original</ToggleGroupItem>
-                <ToggleGroupItem value="add" :class="ON.ins">Show additions</ToggleGroupItem>
+              <ZoomControl v-model="zoomNew" label="after document" />
+              <ToggleGroup type="single" size="sm" :class="SEG" :model-value="newMode" aria-label="After document display" @update:model-value="setNewMode">
+                <ToggleGroupItem value="diff" :class="ON.primary">All changes</ToggleGroupItem>
+                <ToggleGroupItem value="add" :class="ON.ins">Additions</ToggleGroupItem>
+                <ToggleGroupItem value="original" :class="ON.plain">No marks</ToggleGroupItem>
               </ToggleGroup>
             </div>
             <div ref="newBody" class="doc-body" @scroll="onScroll(false)" @wheel.ctrl.prevent="zoomNew = wheelZoom(zoomNew, $event)">
               <div ref="newEl" :style="{ zoom: zoomNew }" />
-              <p v-if="!newFile" class="empty">{{ oldFile ? 'Now add the revised document' : 'The marked-up revision will appear here' }}</p>
+              <p v-if="!newFile" class="empty">{{ oldFile ? 'Now add the new version' : 'The new version, with changes marked, will appear here' }}</p>
             </div>
           </Card>
         </div>
 
-        <Card v-show="view !== 'doc'" class="gap-0 overflow-hidden py-0">
+        <Card v-show="view !== 'doc'" class="panel relative min-h-40 gap-0 overflow-hidden rounded-3xl py-0 ring-0">
           <div ref="textEl" />
           <p v-if="!oldFile || !newFile" class="empty py-16">Add both documents above to see the text diff</p>
         </Card>
       </main>
+
+      <div v-if="dragOn" class="fixed inset-x-4 bottom-4 z-40 mx-auto grid h-[45vh] max-w-[1768px] grid-cols-2 gap-4">
+        <div
+          v-for="z in zones" :key="z.side"
+          class="flex flex-col items-center justify-center gap-1 rounded-3xl p-4 text-center shadow-2xl transition-[scale,rotate] duration-200"
+          :class="[z.cls, over === z.side ? 'scale-102 outline-4 outline-offset-4 outline-foreground' : z.side === 'old' ? '-rotate-1' : 'rotate-1']"
+          @dragover.prevent="over = z.side" @drop.prevent.stop="onDrop($event, z.side)"
+        >
+          <p class="font-heading text-3xl font-semibold">Drop here for {{ z.name }}</p>
+          <p>{{ z.hint }}</p>
+        </div>
+      </div>
     </div>
   </TooltipProvider>
 </template>

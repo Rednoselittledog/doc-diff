@@ -35,24 +35,28 @@ export async function pageTexts(file: File): Promise<string[]> {
 export const cleanText = (t: string) =>
   t.replace(/\r/g, '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n') + '\n'
 
-/** Render the document with its real layout into `el`. */
-export async function renderDoc(file: File, el: HTMLElement) {
+/**
+ * Render the document with its real layout into `el`; stops early once `wanted` says no.
+ * `onPage` reports pages finished out of the total (Word and text files count as one page).
+ */
+export async function renderDoc(file: File, el: HTMLElement, wanted: () => boolean, onPage: (done: number, total: number) => void) {
   const ext = extOf(file)
   if (ext === 'docx') {
     // renderAltChunks off: embedded HTML would run its scripts in this page's origin.
     await renderAsync(file, el, el, { inWrapper: true, ignoreLastRenderedPageBreak: true, renderAltChunks: false })
     for (const a of el.querySelectorAll('a[href]')) if (!isSafeHref(a.getAttribute('href')!)) a.removeAttribute('href')
-    return
+    return onPage(1, 1)
   }
   if (ext === 'txt') {
     const pre = document.createElement('pre')
     pre.className = 'txt-page'
     pre.textContent = await file.text()
-    return el.append(pre)
+    el.append(pre)
+    return onPage(1, 1)
   }
   if (ext !== 'pdf') throw new Error(UNSUPPORTED)
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
-  for (let p = 1; p <= pdf.numPages; p++) {
+  for (let p = 1; p <= pdf.numPages && wanted(); p++) {
     const page = await pdf.getPage(p)
     const viewport = page.getViewport({ scale: 1.3 })
     const div = document.createElement('div')
@@ -72,8 +76,10 @@ export async function renderDoc(file: File, el: HTMLElement) {
     layer.className = 'textLayer'
     div.append(canvas, layer)
     el.append(div)
-    await page.render({ canvas, viewport, transform: [k, 0, 0, k, 0, 0] }).promise
+    // 'print' because 'display' waits for screen frames, which stop while the tab is in the background.
+    await page.render({ canvas, viewport, transform: [k, 0, 0, k, 0, 0], intent: 'print' }).promise
     await new pdfjs.TextLayer({ textContentSource: await page.getTextContent(), container: layer, viewport }).render()
+    onPage(p, pdf.numPages)
   }
 }
 
@@ -134,7 +140,7 @@ export type Seg = { node: Text, start: number }
  */
 export function applyMarks(segs: Seg[], ranges: Range[], cls: string, ghosts: Ghost[] = []): Seg[] {
   const ops: Op[] = [
-    ...ghosts.map(g => ({ start: g.at, end: g.at, cls: 'del ghost', text: g.text })),
+    ...ghosts.map(g => ({ start: g.at, end: g.at, cls: g.line ? 'del ghost line' : 'del ghost', text: g.text })),
     ...ranges.map(([start, end]) => ({ start, end, cls })),
   ].sort((x, y) => x.start - y.start || x.end - y.end) // ghosts (zero-width) before a range at the same spot
   const index: Seg[] = []

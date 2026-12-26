@@ -13,3 +13,13 @@ export function missingTextNote(name: string, pages: string[]): string {
   if (missing.length === pages.length) return `${name} has no readable text (is it a scan?), so it can't be compared.`
   return `${name}: no readable text on page ${missing.join(', ')} (scanned or blank), so differences there won't show.`
 }
+
+/** Say what is wrong with a file that wouldn't open, and what to do about it. */
+export function openError(name: string, e: unknown): string {
+  const err = e as Error
+  if (err?.name === 'PasswordException') return `${name} is password protected. Save a copy without the password, then add that copy.`
+  return `${name} couldn't be opened. It may be damaged: open it in its own app, save it again, then retry.`
+}
+
+export const fileSize = ({ size }: File) =>
+  size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`

@@ -5,7 +5,7 @@
   --del-bg: rgba(255, 129, 130, 0.5);
   --ins-bg: rgba(46, 160, 67, 0.4);
   --mirror-bg: rgba(9, 105, 218, 0.3);
-  --desk: oklch(0.93 0.009 264); /* surface the paper pages sit on */
+  --desk: #cfe2e9; /* surface the paper pages sit on */
   --paper-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 6px 20px rgba(15, 23, 42, 0.08);
 }
 .dark {
@@ -15,11 +15,24 @@
   --paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.3);
 }
 
+/* Soft light behind the tool: warm from one corner, sea green from the other. */
+.app {
+  background:
+    radial-gradient(50rem 30rem at 0 0, color-mix(in oklch, var(--before) 12%, transparent), transparent),
+    radial-gradient(60rem 36rem at 100% 0, color-mix(in oklch, #04b3b8 30%, transparent), transparent),
+    radial-gradient(70rem 50rem at 50% 110%, color-mix(in oklch, #0b5a94 26%, transparent), transparent),
+    var(--background);
+  background-attachment: fixed;
+}
+.panel {
+  background: linear-gradient(165deg, color-mix(in oklch, var(--card) 88%, var(--primary)), var(--card) 40%);
+  box-shadow: 0 24px 48px -28px rgb(0 10 28 / 0.55);
+}
+
 .doc-body {
   position: relative;
   overflow: auto;
   height: calc(100vh - var(--chrome, 19rem)); /* --chrome: space taken by header + settings card */
-  transition: height 0.2s ease-out;
   min-height: 420px;
   background: var(--desk);
   scrollbar-width: thin;
@@ -48,6 +61,7 @@
 .mode-diff mark.ins, .mode-add mark.ins { background: var(--ins-bg); }
 .pane mark.ghost { display: none; }
 .mode-diff mark.ghost { display: inline; margin-right: 0.25em; }
+.mode-diff mark.ghost.line { display: table; }
 mark.ghost { user-select: none; } /* deleted text is display-only: copying the new doc never includes it */
 
 /* Sync selection: the other side's matching text (CSS Custom Highlight API, not part of the DOM/selection). */
@@ -71,14 +85,27 @@ mark.ghost { user-select: none; } /* deleted text is display-only: copying the n
 @keyframes slide-up { from { height: var(--reka-collapsible-content-height); } to { height: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .collapse-anim[data-state] { animation: none; }
-  .doc-body { transition: none; }
 }
 
 /* Legend swatches */
-.legend { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.legend { flex: none; display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 .legend.del { background: var(--del-bg); }
 .legend.ins { background: var(--ins-bg); }
-.legend.mirror { background: var(--mirror-bg); }
 
 /* diff2html inside a card: drop its own outer border/margins */
 .d2h-file-wrapper { border: 0; margin: 0; border-radius: 0; }
+
+/* Text view: wrap long lines instead of cutting them off, and drop the "renamed" tag (two files always differ in name). */
+.d2h-tag { display: none; }
+.d2h-file-diff .d2h-code-line { width: auto; padding-right: 0.5em; white-space: normal; }
+.d2h-file-diff .d2h-code-line-ctn { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .d2h-file-diff .d2h-code-linenumber { width: 5em; }
+  .d2h-file-diff .d2h-code-line { padding-left: 5.5em; }
+  .d2h-file-diff :is(.line-num1, .line-num2) { width: 2.4em; padding: 0 0.2em; }
+}
+
+/* Fingers need bigger targets than a mouse. */
+@media (pointer: coarse) {
+  [data-slot='button'], [data-slot='toggle-group-item'] { min-width: 2.5rem; min-height: 2.5rem; }
+}

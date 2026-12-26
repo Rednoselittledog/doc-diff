@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { diffRanges, mapRange, snapToWords } from '../app/utils/diff.ts'
 import { mapY, monotonic } from '../app/utils/scroll.ts'
-import { isSafeHref, missingTextNote } from '../app/utils/text.ts'
+import { isSafeHref, missingTextNote, openError } from '../app/utils/text.ts'
 
 test('replace + insert', () => {
   const a = 'Price is 100 baht\nSigned'
@@ -74,4 +74,34 @@ test('synced scrolling stays aligned past a long insertion and reaches both ends
 test('monotonic drops anchors that run backwards', () => {
   assert.deepEqual(monotonic([[10, 10], [20, 900], [30, 30], [40, 40]]), [[10, 10], [30, 30], [40, 40]])
   assert.deepEqual(monotonic([]), [])
+})
+
+test('unrelated long texts stop at the time limit and still cover everything', () => {
+  let seed = 1
+  const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647
+  const doc = () => Array.from({ length: 6000 }, (_, i) => `w${Math.floor(rnd() * 40)}${i % 12 === 11 ? '\n' : ' '}`).join('')
+  const a = `Same title\n${doc()}`, b = `Same title\n${doc()}`
+  const t = Date.now()
+  const r = diffRanges(a, b, 100)
+  assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`)
+  assert.equal(r.coarse, true)
+  // Rebuilding `b` from shared + inserted text proves no part was lost; whitespace-only edits aren't marked.
+  const seen = new Uint8Array(b.length)
+  for (const [, s, n] of r.common) seen.fill(1, s, s + n)
+  for (const [s, e] of r.ins) seen.fill(1, s, e)
+  assert.equal([...b].filter((c, i) => c.trim() && !seen[i]).length, 0)
+})
+
+test('a file that will not open says why', () => {
+  assert.match(openError('a.pdf', Object.assign(new Error('x'), { name: 'PasswordException' })), /password protected/)
+  assert.match(openError('a.docx', new Error('bad zip')), /a\.docx couldn't be opened/)
+})
+
+test('a removed line is shown under the line before it, not inside the next one', () => {
+  const a = 'First line\nSecond goes away\nCell', b = 'First line\nCell'
+  const { ghosts } = diffRanges(a, b)
+  assert.equal(ghosts.length, 1)
+  assert.equal(ghosts[0]!.line, true)
+  assert.equal(b.slice(0, ghosts[0]!.at), 'First line')
+  assert.equal(ghosts[0]!.text.trim(), 'Second goes away')
 })
