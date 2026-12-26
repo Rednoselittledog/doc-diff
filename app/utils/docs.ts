@@ -53,6 +53,7 @@ export async function renderDoc(file: File, el: HTMLElement, wanted: () => boole
   }
   if (ext !== 'pdf') throw new Error(UNSUPPORTED)
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
+  const ruler = document.createElement('canvas').getContext('2d')!
   for (let p = 1; p <= pdf.numPages && wanted(); p++) {
     const page = await pdf.getPage(p)
     const viewport = page.getViewport({ scale: 1.3 })
@@ -75,7 +76,22 @@ export async function renderDoc(file: File, el: HTMLElement, wanted: () => boole
     el.append(div)
     // 'print' because 'display' waits for screen frames, which stop while the tab is in the background.
     await page.render({ canvas, viewport, transform: [k, 0, 0, k, 0, 0], intent: 'print' }).promise
-    await new pdfjs.TextLayer({ textContentSource: await page.getTextContent(), container: layer, viewport }).render()
+    const content = await page.getTextContent()
+    const text = new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport })
+    await text.render()
+    // The layer is laid out in a stand-in font; the PDF's own font puts each letter where it is drawn.
+    const items = content.items.filter(i => 'str' in i)
+    text.textDivs.forEach((d, i) => {
+      const it = items[i]
+      if (!it?.str || !it.width || it.str !== d.textContent) return
+      const family = `"${it.fontName}", ${d.style.fontFamily}`
+      ruler.font = `100px ${family}`
+      const size = Math.hypot(it.transform[2], it.transform[3])
+      const w = ruler.measureText(it.str).width * size / 100
+      if (!w || content.styles[it.fontName]?.vertical) return
+      d.style.fontFamily = family
+      d.style.setProperty('--scale-x', String(it.width / w))
+    })
   }
 }
 
