@@ -4,9 +4,15 @@
 
 เทียบเอกสารสองเวอร์ชัน แล้วดูว่าแก้อะไรไปบ้างบนหน้าเอกสารจริง รองรับ Word, PDF และ TXT ทั้งหมดทำงานในเบราว์เซอร์ ไฟล์ไม่ถูกส่งออกจากเครื่อง
 
-**ลองใช้:** https://doc-diff-ivory.vercel.app (กด "Try an example" ได้เลย ไม่ต้องมีไฟล์)
+**ลองใช้:** https://doc-diff-ivory.vercel.app (มีไฟล์ตัวอย่างให้กดลองสามชุด ไม่ต้องมีไฟล์เอง)
 
-![เทียบสัญญาเช่าสองเวอร์ชัน ข้อความที่ลบเป็นสีแดง ข้อความที่เพิ่มเป็นสีเขียว](docs/screenshot.png)
+**หน้าแรก:** ลากไฟล์สองเวอร์ชันมาวาง แล้วเทียบให้ทันที
+
+![ลากไฟล์สัญญาสองเวอร์ชันมาวางบนหน้าแรก แล้วขึ้นผลเทียบ](docs/home.gif)
+
+**หน้าเปรียบเทียบ:** กดลูกศรไปทีละจุดที่แก้ สองฝั่งเลื่อนไปด้วยกัน
+
+![กดลูกศรไปทีละจุดที่แก้ในคู่มือพนักงานสองเวอร์ชัน แล้วเลื่อนอ่านพร้อมกันสองฝั่ง](docs/compare.gif)
 
 ## วิธีใช้
 
@@ -15,7 +21,9 @@
 3. ดูผล: **สีแดง** คือข้อความที่ถูกลบ **สีเขียว** คือข้อความที่เพิ่มเข้ามา
 4. กดลูกศรขึ้นลง หรือ `Alt+↑` / `Alt+↓` เพื่อไปทีละจุดที่แก้
 
-ถ้าใส่เกินสองไฟล์ ไฟล์ที่เหลือจะรออยู่ในรายการ กด Before หรือ After ที่ไฟล์ไหนก็ได้เพื่อเปลี่ยนคู่ที่เทียบ
+ถ้าใส่เกินสองไฟล์ ไฟล์ที่เหลือจะรออยู่ในรายการ ลากไฟล์ไปวางช่อง Before หรือ After หรือกดปุ่ม Before / After ที่ไฟล์นั้น เพื่อเปลี่ยนคู่ที่เทียบ
+
+ไม่แน่ใจตรงไหน กด **How to use** มุมขวาบน มีคลิปสั้นให้ดูทีละเรื่อง และกดลองกับไฟล์ตัวอย่างต่อได้เลย
 
 ## ทำอะไรได้บ้าง
 
@@ -28,7 +36,7 @@
 
 ## ความเป็นส่วนตัว
 
-แอปนี้ไม่มีเซิร์ฟเวอร์รับไฟล์ การเปิดและเทียบเอกสารเกิดขึ้นในเบราว์เซอร์ทั้งหมด สิ่งที่โหลดจากภายนอกมีแค่ตัวเว็บเองกับฟอนต์จาก Google Fonts
+แอปนี้ไม่มีเซิร์ฟเวอร์รับไฟล์ การเปิดและเทียบเอกสารเกิดขึ้นในเบราว์เซอร์ทั้งหมด หน้าเว็บติดต่อภายนอกแค่สองอย่าง คือโหลดฟอนต์จาก Google Fonts และนับจำนวนครั้งที่มีคนเข้าเว็บผ่าน [Abacus](https://v2.jasoncameron.dev/abacus/) การนับไม่ส่งชื่อไฟล์หรือเนื้อหาเอกสาร แต่บริการทั้งสองจะเห็น IP ของผู้เข้าเว็บเหมือนการเปิดเว็บทั่วไป
 
 ## ข้อจำกัด
 
@@ -78,7 +86,15 @@ npm run build    # สร้างเว็บแบบ static ไว้ที�
 
 Compare two versions of a document and see every edit marked on the real page. Works with Word, PDF and TXT. Everything runs in your browser, so your files never leave your device.
 
-**Try it:** https://doc-diff-ivory.vercel.app (press "Try an example", no files needed)
+**Try it:** https://doc-diff-ivory.vercel.app (three sets of example files are included)
+
+**Start page:** drop two versions and the comparison starts.
+
+![Two versions of a contract are dropped on the start page and compared](docs/home.gif)
+
+**Comparison:** step from change to change while both sides move together.
+
+![The arrows step through the changes in two versions of a handbook, then both sides scroll together](docs/compare.gif)
 
 ### How to use it
 
@@ -87,7 +103,9 @@ Compare two versions of a document and see every edit marked on the real page. W
 3. Read the result: **red** is text that was removed, **green** is text that was added.
 4. Use the up and down arrows, or `Alt+↑` / `Alt+↓`, to go from change to change.
 
-With more than two files, the rest wait in a list. Press Before or After on any of them to change which pair is compared.
+With more than two files, the rest wait in a list. Drag one onto Before or After, or press Before / After on it, to change which pair is compared.
+
+Not sure about something? **How to use**, top right, shows each step as a short clip and lets you try it on example files.
 
 ### What it does
 
@@ -100,7 +118,7 @@ With more than two files, the rest wait in a list. Press Before or After on any 
 
 ### Privacy
 
-There is no server that receives files. Documents are opened and compared entirely in the browser. The only things loaded from outside are the site itself and its fonts from Google Fonts.
+There is no server that receives files. Documents are opened and compared entirely in the browser. The page contacts two outside services: Google Fonts for its fonts, and [Abacus](https://v2.jasoncameron.dev/abacus/) to count visits. The count includes no file names or document content, but both services see a visitor's IP address, as any website does.
 
 ### Limits
 

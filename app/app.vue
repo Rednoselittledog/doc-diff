@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useDebounceFn, useEventListener } from '@vueuse/core'
-import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, ChevronUp, FileDiff, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, ChevronUp, CircleQuestionMark, FileDiff, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
 import type { Block, Common } from '~/utils/diff'
 import type { Anchor } from '~/utils/scroll'
 import type { Seg } from '~/utils/docs'
+import type { Example } from '~/utils/examples'
+import type Guide from '~/components/Guide.vue'
 import type { TextJob } from '~/workers/diff.worker'
 
 type View = 'doc' | 'side-by-side' | 'line-by-line'
@@ -134,20 +136,27 @@ const home = ref(false)
 const atHome = computed(() => home.value || !files.value.length)
 function goHome() { home.value = true; scrollTo(0, 0) }
 
+// The guide opens at the topic that fits what is on screen.
+const guide = ref<InstanceType<typeof Guide>>()
+function openGuide() {
+  guide.value!.open(atHome.value || !both.value ? 'add' : showTray.value ? 'pick' : 'read')
+}
+
 const loadingExample = ref(false)
-async function loadExample() {
+async function loadExample(name: Example) {
   loadingExample.value = true
+  const base = useRuntimeConfig().app.baseURL
   try {
-    const [before, after] = await Promise.all(['example-before.docx', 'example-after.docx'].map(async (name, i) => {
-      const res = await fetch(`${useRuntimeConfig().app.baseURL}${name}`)
-      if (!res.ok) throw new Error(name)
-      return new File([await res.blob()], name, { lastModified: i + 1 })
+    const list = await Promise.all(EXAMPLES[name].files.map(async (file, i) => {
+      const res = await fetch(`${base}examples/${file}`)
+      if (!res.ok) throw new Error(file)
+      return new File([await res.blob()], file, { lastModified: i + 1 })
     }))
-    addFiles([before!, after!])
+    addFiles(list)
     // Asked for while other files fill the slots: the example takes their place, and they wait in the tray.
     const known = (f: File) => files.value.find(x => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified)
-    oldFile.value = known(before!)
-    newFile.value = known(after!)
+    oldFile.value = known(list[0]!)
+    newFile.value = known(list.at(-1)!)
   }
   catch { notice.value = { text: 'The example files could not be loaded. Check your connection and try again.' } }
   finally { loadingExample.value = false }
@@ -163,6 +172,17 @@ useEventListener('dragover', (e: DragEvent) => {
   if (e.dataTransfer?.types.includes('Files')) { fileDrag.value = true; endFileDrag() }
 })
 useEventListener('drop', (e: DragEvent) => { e.preventDefault(); onDrop(e) })
+
+// Counts one visit per tab on the live site, in an outside counter. Nothing about the documents is sent, and it may fail freely.
+onMounted(() => {
+  if (!location.hostname.endsWith('.vercel.app')) return
+  try {
+    if (sessionStorage.getItem('counted')) return
+    sessionStorage.setItem('counted', '1')
+  }
+  catch { return }
+  fetch('https://abacus.jasoncameron.dev/hit/rednoselittledog-docs-diff/visits', { credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {})
+})
 
 // Theme: saved choice, else system preference. shadcn-vue themes key off the `.dark` class.
 const theme = ref<'light' | 'dark'>('light')
@@ -406,8 +426,11 @@ const setView = pickMode(view)
               </span>
             </button>
           </h1>
-          <div v-if="!atHome" class="ml-auto">
-            <Tooltip>
+          <div class="ml-auto flex items-center gap-1">
+            <Button variant="ghost" :class="atHome ? 'hover:bg-white/10! hover:text-white' : 'hover:bg-accent!'" class="max-sm:size-9 max-sm:p-0" aria-label="How to use" @click="openGuide">
+              <CircleQuestionMark class="size-5" /><span class="max-sm:hidden">How to use</span>
+            </Button>
+            <Tooltip v-if="!atHome">
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost" size="icon" :aria-label="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
@@ -423,6 +446,7 @@ const setView = pickMode(view)
         </div>
       </header>
 
+      <Guide ref="guide" @example="loadExample" />
       <input ref="picker" type="file" multiple hidden :accept="ACCEPT" @change="onPick">
       <StartScreen v-if="atHome" :loading="loadingExample" :files="files.length" @choose="choose()" @example="loadExample" @back="home = false" />
       <p v-if="atHome && notice" role="status" class="panel fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-xl items-center gap-2 rounded-2xl px-4 py-3 text-sm shadow-lg">

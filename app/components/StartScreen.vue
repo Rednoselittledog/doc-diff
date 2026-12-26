@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ArrowRight, FolderOpen, Sparkles } from 'lucide-vue-next'
+import { ArrowRight, FolderOpen } from 'lucide-vue-next'
+import type { Example } from '~/utils/examples'
 
 defineProps<{ loading: boolean, files: number }>()
-const emit = defineEmits<{ choose: [], example: [], back: [] }>()
+const emit = defineEmits<{ choose: [], example: [name: Example], back: [] }>()
 const root = ref<HTMLElement>()
 
 // The two sheets lean towards the pointer.
@@ -25,9 +26,14 @@ function lean(e: PointerEvent) {
       <div class="mt-7 flex flex-wrap justify-center gap-3">
         <Button v-if="files" class="h-13 bg-[#5cf0b8] px-7 text-base text-[#021226] hover:bg-[#5cf0b8]/90" @click="emit('back')">Back to your files<ArrowRight class="size-5" /></Button>
         <Button class="h-13 bg-white px-7 text-base text-[#021226] hover:bg-white/90" @click="emit('choose')"><FolderOpen class="size-5" />Choose files</Button>
-        <Button variant="ghost" class="glass h-13 px-7 text-base" :disabled="loading" @click="emit('example')"><Sparkles class="size-5" />Try an example</Button>
       </div>
       <p class="mt-5 text-sm"><span class="pointer-coarse:hidden">or drop them anywhere · </span>Word, PDF, TXT · files stay on this device</p>
+      <p id="examples" class="mt-9 text-sm font-medium">No files at hand? Try an example</p>
+      <div class="mt-3 flex flex-wrap justify-center gap-2" role="group" aria-labelledby="examples">
+        <Button v-for="(x, name) in EXAMPLES" :key="name" variant="ghost" class="glass h-11 px-5" :disabled="loading" @click="emit('example', name)">
+          {{ x.label }}<span class="font-normal opacity-80">{{ x.hint }}</span>
+        </Button>
+      </div>
     </div>
 
     <!-- The same rental agreement as the example files. -->

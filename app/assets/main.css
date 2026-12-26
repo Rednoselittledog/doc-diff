@@ -100,5 +100,6 @@ mark.ghost { user-select: none; } /* deleted text is display-only: copying the n
 
 /* Fingers need bigger targets than a mouse. */
 @media (pointer: coarse) {
-  [data-slot='button'], [data-slot='toggle-group-item'] { min-width: 2.5rem; min-height: 2.5rem; }
+  /* A button inside a tooltip carries the tooltip's slot name instead of its own. */
+  [data-slot='button'], [data-slot='tooltip-trigger'], [data-slot='toggle-group-item'] { min-width: 2.5rem; min-height: 2.5rem; }
 }
