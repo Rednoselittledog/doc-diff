@@ -1,45 +1,84 @@
-import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { renderAsync } from 'docx-preview'
-import mammoth from 'mammoth'
 import { snapToWords } from './diff'
 import type { Common, Ghost, Range } from './diff'
 import { monotonic } from './scroll'
 import type { Anchor } from './scroll'
+import { t } from './i18n'
 import { isSafeHref } from './text'
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+// The readers are most of the app's code, so each loads with the first file that needs it, not with the page.
+async function loadPdfjs() {
+  const pdfjs = await import('pdfjs-dist')
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+  return pdfjs
+}
 
-export const UNSUPPORTED = 'Only .docx, .pdf and .txt are supported (re-save old .doc files as .docx).'
-const extOf = (f: File) => f.name.split('.').pop()!.toLowerCase()
+export const FILE_TYPES = '.docx, .pdf, .txt, .md'
+export const unsupported = () => t('Only .docx, .pdf, .txt and .md are supported (re-save old .doc files as .docx).')
+const extOf = (f: File) => f.name.split('.').pop()!.toLowerCase().replace('markdown', 'md')
 
 /** Plain text of each PDF page; other formats count as one page. */
 export async function pageTexts(file: File): Promise<string[]> {
   const ext = extOf(file)
-  if (ext === 'txt') return [await file.text()]
+  if (ext === 'txt' || ext === 'md') return [await file.text()]
   const buf = await file.arrayBuffer()
-  if (ext === 'docx') return [(await mammoth.extractRawText({ arrayBuffer: buf })).value]
+  if (ext === 'docx') return [(await (await import('mammoth')).default.extractRawText({ arrayBuffer: buf })).value]
   if (ext === 'pdf') {
-    const pdf = await pdfjs.getDocument({ data: buf }).promise
+    const pdf = await (await loadPdfjs()).getDocument({ data: buf }).promise
     const out: string[] = []
     for (let p = 1; p <= pdf.numPages; p++) {
       const { items } = await (await pdf.getPage(p)).getTextContent()
       out.push(items.map(i => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join(''))
     }
+    pdf.loadingTask.destroy()
     return out
   }
-  throw new Error(UNSUPPORTED)
+  throw new Error(unsupported())
+}
+
+/** The same for a document already drawn, without opening the file again. */
+export const drawnTexts = (host: HTMLElement) => {
+  const pages = [...host.querySelectorAll('.pdf-page')]
+  return pages.length ? pages.map(p => p.textContent!) : [indexText(host).text]
 }
 
 /** Normalize so whitespace-only extraction noise doesn't show as changes. */
 export const cleanText = (t: string) =>
   t.replace(/\r/g, '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n') + '\n'
 
+const LINE = 'p, li, h1, h2, h3, h4, h5, h6, td, th, pre'
+const BOX = /^(P|UL|OL|PRE|BLOCKQUOTE|TABLE|H\d|HR)$/
+
+/** A Markdown file as one page, with the line wrapping of the source taken out so re-wrapped text doesn't count as changed. */
+async function markdownPage(source: string): Promise<HTMLElement> {
+  const { markdownHtml } = await import('./markdown')
+  const page = document.createElement('div')
+  page.className = 'md-page'
+  page.innerHTML = markdownHtml(source)
+  for (const a of page.querySelectorAll('a')) {
+    // Links inside the file's own folder lead nowhere here, and following one would leave the comparison.
+    const href = a.getAttribute('href') ?? ''
+    if (/^(https?:|mailto:|tel:)/i.test(href) && isSafeHref(href)) Object.assign(a, { target: '_blank', rel: 'noopener noreferrer' })
+    else a.removeAttribute('href')
+  }
+  const w = document.createTreeWalker(page, NodeFilter.SHOW_TEXT)
+  const texts: Text[] = []
+  while (w.nextNode()) texts.push(w.currentNode as Text)
+  for (const n of texts) {
+    if (n.parentElement!.closest('pre')) continue
+    const gap = !n.data.trim() && (!n.parentElement!.closest(LINE) || [n.previousSibling, n.nextSibling].some(s => s && BOX.test(s.nodeName)))
+    if (gap) n.remove()
+    else n.data = n.data.replace(/\s+/g, ' ')
+  }
+  return page
+}
+
 /** Render the document with its real layout into `el`; stops early once `wanted` says no. */
 export async function renderDoc(file: File, el: HTMLElement, wanted: () => boolean) {
   const ext = extOf(file)
   if (ext === 'docx') {
     // renderAltChunks off: embedded HTML would run its scripts in this page's origin.
+    const { renderAsync } = await import('docx-preview')
     await renderAsync(file, el, el, { inWrapper: true, ignoreLastRenderedPageBreak: true, renderAltChunks: false })
     for (const a of el.querySelectorAll('a[href]')) if (!isSafeHref(a.getAttribute('href')!)) a.removeAttribute('href')
     return
@@ -51,9 +90,44 @@ export async function renderDoc(file: File, el: HTMLElement, wanted: () => boole
     el.append(pre)
     return
   }
-  if (ext !== 'pdf') throw new Error(UNSUPPORTED)
-  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
+  if (ext === 'md') return el.append(await markdownPage(await file.text()))
+  if (ext !== 'pdf') throw new Error(unsupported())
+  await renderPdf(file, el, wanted)
+}
+
+/** Open PDFs by the element holding their pages. */
+const pdfs = new WeakMap<HTMLElement, { watch: () => void, close: () => void }>()
+/** Call after moving a drawn document to another pane or zooming it: the pages near the view are drawn to suit. */
+export const watchPages = (host: HTMLElement) => pdfs.get(host)?.watch()
+export const closeDoc = (host: HTMLElement) => pdfs.get(host)?.close()
+
+/**
+ * Every page gets its size and its text at once, which is all a comparison needs. The picture is drawn only near
+ * the view and thrown away after: one page takes up to 14 MB, so a long file drawn whole would crash a phone.
+ */
+async function renderPdf(file: File, el: HTMLElement, wanted: () => boolean) {
+  const { getDocument, TextLayer } = await loadPdfjs()
+  const pdf = await getDocument({ data: await file.arrayBuffer() }).promise
   const ruler = document.createElement('canvas').getContext('2d')!
+  const pages = new Map<Element, { show: () => void, hide: () => void }>()
+  let near: IntersectionObserver | undefined
+  pdfs.set(el, {
+    watch() {
+      near?.disconnect()
+      near = new IntersectionObserver((list) => {
+        for (const e of list) pages.get(e.target)?.[e.isIntersecting ? 'show' : 'hide']()
+      }, { root: el.closest('.doc-body'), rootMargin: '100% 0px' })
+      for (const div of pages.keys()) near.observe(div)
+    },
+    close() {
+      near?.disconnect()
+      for (const p of pages.values()) p.hide()
+      pdfs.delete(el)
+      pdf.loadingTask.destroy()
+    },
+  })
+  watchPages(el)
+
   for (let p = 1; p <= pdf.numPages && wanted(); p++) {
     const page = await pdf.getPage(p)
     const viewport = page.getViewport({ scale: 1.3 })
@@ -63,41 +137,77 @@ export async function renderDoc(file: File, el: HTMLElement, wanted: () => boole
     div.style.height = `${viewport.height}px`
     div.style.setProperty('--scale-factor', String(viewport.scale))
     div.style.setProperty('--total-scale-factor', String(viewport.scale))
-    // ponytail: fixed 2x oversample keeps text sharp up to ~200% zoom; re-render per zoom level if more is needed.
-    const k = 2
-    const canvas = document.createElement('canvas')
-    canvas.width = viewport.width * k
-    canvas.height = viewport.height * k
-    canvas.style.width = `${viewport.width}px`
-    canvas.style.height = `${viewport.height}px`
     const layer = document.createElement('div')
     layer.className = 'textLayer'
-    div.append(canvas, layer)
+    div.append(layer)
     el.append(div)
-    // 'print' because 'display' waits for screen frames, which stop while the tab is in the background.
-    await page.render({ canvas, viewport, transform: [k, 0, 0, k, 0, 0], intent: 'print' }).promise
     const content = await page.getTextContent()
-    const text = new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport })
+    const text = new TextLayer({ textContentSource: content, container: layer, viewport })
     await text.render()
-    // The layer is laid out in a stand-in font; the PDF's own font puts each letter where it is drawn.
     const items = content.items.filter(i => 'str' in i)
-    text.textDivs.forEach((d, i) => {
+    const lines = text.textDivs.flatMap((d, i) => {
       const it = items[i]
-      if (!it?.str || !it.width || it.str !== d.textContent) return
-      const family = `"${it.fontName}", ${d.style.fontFamily}`
-      ruler.font = `100px ${family}`
-      const size = Math.hypot(it.transform[2], it.transform[3])
-      const w = ruler.measureText(it.str).width * size / 100
-      if (!w || content.styles[it.fontName]?.vertical) return
-      d.style.fontFamily = family
-      d.style.setProperty('--scale-x', String(it.width / w))
+      return it?.str && it.width && it.str === d.textContent && !content.styles[it.fontName]?.vertical ? [{ d, it }] : []
     })
+    // The layer is laid out in a stand-in font; the PDF's own font, loaded by drawing, puts each letter where it is drawn.
+    const align = () => {
+      for (const { d, it } of lines.splice(0)) {
+        const family = `"${it.fontName}", ${d.style.fontFamily}`
+        ruler.font = `100px ${family}`
+        const w = ruler.measureText(it.str).width * Math.hypot(it.transform[2], it.transform[3]) / 100
+        if (!w) continue
+        d.style.fontFamily = family
+        d.style.setProperty('--scale-x', String(it.width / w))
+      }
+    }
+
+    let shown: HTMLCanvasElement | undefined // in the page
+    let task: ReturnType<typeof page.render> | undefined // being drawn
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let sharp = 0
+    const free = (c?: HTMLCanvasElement) => { if (c) { c.remove(); c.width = c.height = 0 } } // Safari keeps the picture for a while otherwise
+    const draw = async () => {
+      // As many pixels as this zoom needs on this screen, and no more than 2x: past that, memory costs more than it shows.
+      const k = Math.min(2, Math.max(1, Number(el.parentElement?.style.zoom || 1) * devicePixelRatio))
+      if (k <= sharp) return
+      task?.cancel()
+      sharp = k
+      const canvas = document.createElement('canvas')
+      canvas.width = viewport.width * k
+      canvas.height = viewport.height * k
+      const mine = task = page.render({ canvas, viewport, transform: [k, 0, 0, k, 0, 0] })
+      try { await mine.promise }
+      catch (e) {
+        free(canvas)
+        if (task === mine) { sharp = 0; console.warn(`Page ${p} of ${file.name} could not be drawn`, e) }
+        return
+      }
+      if (task !== mine) return free(canvas)
+      task = undefined
+      free(shown)
+      div.prepend(shown = canvas)
+      align()
+    }
+    // Pages that only fly past are not worth drawing.
+    const show = () => { clearTimeout(timer); timer = setTimeout(draw, 100) }
+    const hide = () => {
+      clearTimeout(timer)
+      const old = task
+      task = undefined
+      old?.cancel()
+      free(shown)
+      shown = undefined
+      sharp = 0
+    }
+    pages.set(div, { show, hide })
+    near?.observe(div)
   }
+  if (!wanted()) closeDoc(el)
 }
 
 /**
  * Visible text nodes in document order, indexed into the joined text that gets diffed.
- * Word splits a paragraph into arbitrary runs (even mid-word), so nodes of one <p> join directly;
+ * Word splits a paragraph into arbitrary runs (even mid-word), so nodes of one <p> (or Markdown line) join directly;
  * anything else (new paragraph, <br>, PDF text item) is separated by '\n'.
  */
 export function indexText(el: HTMLElement): { segs: Seg[], text: string } {
@@ -108,7 +218,7 @@ export function indexText(el: HTMLElement): { segs: Seg[], text: string } {
     const n = w.currentNode
     if (n.nodeName === 'BR') prev = null
     if (n.nodeType !== Node.TEXT_NODE || !n.nodeValue || /^(STYLE|SCRIPT)$/.test(n.parentNode!.nodeName)) continue
-    const p = n.parentElement!.closest('p')
+    const p = n.parentElement!.closest(LINE)
     if (segs.length && (!p || p !== prev)) text += '\n'
     prev = p
     segs.push({ node: n as Text, start: text.length })
@@ -158,7 +268,7 @@ export function applyMarks(segs: Seg[], ranges: Range[], cls: string, ghosts: Gh
   const index: Seg[] = []
   let k = 0
   for (const { node: n, start: s } of segs) {
-    const t = n.nodeValue!, e = s + t.length
+    const str = n.nodeValue!, e = s + str.length
     const hits: Op[] = []
     while (k < ops.length) {
       const op = ops[k]!
@@ -170,7 +280,7 @@ export function applyMarks(segs: Seg[], ranges: Range[], cls: string, ghosts: Gh
     }
     if (!hits.length) { index.push({ node: n, start: s }); continue }
     const piece = (from: number, to: number) => {
-      const tn = document.createTextNode(t.slice(from, to))
+      const tn = document.createTextNode(str.slice(from, to))
       if (to > from) index.push({ node: tn, start: s + from })
       return tn
     }
@@ -184,7 +294,7 @@ export function applyMarks(segs: Seg[], ranges: Range[], cls: string, ghosts: Gh
       m.className = op.cls
       if (op.text !== undefined) {
         m.textContent = op.text
-        m.title = 'Deleted: ' + op.text
+        m.title = t('Deleted: {text}', { text: op.text })
         i = x
       }
       else {
@@ -194,7 +304,7 @@ export function applyMarks(segs: Seg[], ranges: Range[], cls: string, ghosts: Gh
       }
       frag.append(m)
     }
-    frag.append(piece(i, t.length))
+    frag.append(piece(i, str.length))
     n.replaceWith(frag)
   }
   return index

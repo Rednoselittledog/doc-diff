@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { FileText, Upload, X } from 'lucide-vue-next'
+import type { Key } from '~/utils/i18n'
 
-const props = defineProps<{ file?: File, label: string, accept: string, tone: 'old' | 'new' }>()
+const props = defineProps<{ file?: File, label: Key, accept: string, tone: 'old' | 'new' }>()
 const emit = defineEmits<{ add: [files: File[]], dropped: [e: DragEvent], clear: [], drag: [file: File | undefined] }>()
 const toneCls = computed(() => props.tone === 'old'
   ? 'bg-before text-before-foreground'
@@ -23,7 +24,7 @@ function onDragStart(e: DragEvent) {
 
 <template>
   <div class="grid min-w-0 gap-1.5">
-    <Label :for="id">{{ props.label }}</Label>
+    <Label :for="id">{{ t(props.label) }}</Label>
     <label
       :for="id"
       class="group relative flex h-16 cursor-pointer items-center gap-3 rounded-2xl bg-muted px-3.5 transition-[background-color,scale]
@@ -44,15 +45,15 @@ function onDragStart(e: DragEvent) {
       <div class="min-w-0 flex-1 leading-tight">
         <template v-if="file">
           <p class="truncate text-sm font-medium">{{ file.name }}</p>
-          <p class="text-xs text-muted-foreground">{{ fileSize(file) }} · click to choose another file</p>
+          <p class="text-xs text-muted-foreground">{{ fileSize(file) }} · {{ t('click to choose another file') }}</p>
         </template>
         <template v-else>
-          <p class="text-sm font-medium">{{ over ? 'Drop to use here' : 'Drop one or more files' }}</p>
-          <p class="text-xs text-muted-foreground">or click to browse · .docx, .pdf, .txt</p>
+          <p class="text-sm font-medium">{{ t(over ? 'Drop to use here' : 'Drop one or more files') }}</p>
+          <p class="text-xs text-muted-foreground">{{ t('or click to browse') }} · {{ FILE_TYPES }}</p>
         </template>
       </div>
       <Button
-        v-if="file" variant="ghost" size="icon-xs" class="hover:bg-card/60 dark:hover:bg-card/60" :aria-label="`Take ${file.name} out of the comparison`"
+        v-if="file" variant="ghost" size="icon-xs" class="hover:bg-card/60 dark:hover:bg-card/60" :aria-label="t('Take {name} out of the comparison', { name: file.name })"
         @click.prevent.stop="emit('clear')"
       >
         <X />

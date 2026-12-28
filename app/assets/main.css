@@ -44,9 +44,37 @@
 /* Pages stay paper-white in both themes: that's what the real document looks like. */
 .doc-body .docx-wrapper { background: transparent; padding: 16px; align-items: safe center; } /* safe: wide pages stay scrollable */
 .doc-body .docx-wrapper > section.docx { box-shadow: var(--paper-shadow); border-radius: 2px; }
-.pdf-page canvas { display: block; }
-.pdf-page { position: relative; margin: 16px auto; background: #fff; box-shadow: var(--paper-shadow); }
+.pdf-page canvas { display: block; width: 100%; height: 100%; } /* however many pixels it holds */
+.pdf-page { content-visibility: auto; /* pages out of view cost no layout or paint */ position: relative; margin: 16px auto; background: #fff; box-shadow: var(--paper-shadow); }
 .txt-page { white-space: pre-wrap; margin: 16px; padding: 24px; background: #fff; color: #1f2328; font-family: ui-monospace, monospace; font-size: 13px; }
+
+
+/* Markdown as a printed page, with the styles the app's reset takes away put back. */
+.md-page { max-width: 52rem; margin: 16px auto; padding: clamp(1.25rem, 6%, 3.5rem); background: #fff; color: #1f2328; box-shadow: var(--paper-shadow); font: 400 1rem/1.7 var(--font-sans); overflow-wrap: anywhere; }
+@media (max-width: 54rem) { .md-page { margin-inline: 16px; } }
+.md-page > :first-child { margin-top: 0; }
+.md-page :is(p, ul, ol, pre, blockquote, table) { margin: 0.8em 0; }
+.md-page :is(h1, h2, h3, h4, h5, h6) { margin: 1.4em 0 0.5em; font: 600 1em/1.35 var(--font-heading); }
+.md-page h1 { font-size: 1.9em; }
+.md-page h2 { font-size: 1.45em; }
+.md-page h3 { font-size: 1.2em; }
+.md-page :is(ul, ol) { padding-left: 1.6em; }
+.md-page ul { list-style: disc; }
+.md-page ol { list-style: decimal; }
+.md-page li > :is(ul, ol, p) { margin: 0.2em 0; }
+.md-page li:has(> input, > p > input) { list-style: none; }
+.md-page li input { margin: 0 0.5em 0 -1.4em; }
+.md-page a[href] { color: #0a5f8a; text-decoration: underline; }
+.md-page :is(code, pre) { font-family: var(--font-mono); font-size: 0.9em; background: #edf3f5; border-radius: 6px; }
+.md-page code { padding: 0.1em 0.35em; }
+.md-page pre { padding: 1em 1.2em; border-radius: 12px; white-space: pre-wrap; }
+.md-page pre code { padding: 0; font-size: 1em; background: none; }
+.md-page blockquote { padding: 0.1em 1.2em; background: #f3f6f7; border-radius: 12px; }
+.md-page table { border-collapse: separate; border-spacing: 2px; }
+.md-page :is(th, td) { padding: 0.4em 0.8em; text-align: left; background: #f3f6f7; }
+.md-page th { font-weight: 600; background: #dfeaee; }
+.md-page hr { height: 2px; margin: 1.6em 0; border: 0; background: #dfe7ea; }
+.md-page .md-img { padding: 0.1em 0.6em; background: #edf3f5; border-radius: 6px; }
 
 /* ---- highlight modes ---- */
 .pane mark { background: none; color: inherit; }
@@ -91,6 +119,9 @@ mark.ghost { user-select: none; } /* deleted text is display-only: copying the n
 
 /* Text view: wrap long lines instead of cutting them off, and drop the "renamed" tag (two files always differ in name). */
 .d2h-tag { display: none; }
+/* Rows as blocks, so the ones out of view cost no layout: thousands of wrapped Thai lines froze a phone for seconds. */
+.d2h-file-diff :is(.d2h-diff-table, .d2h-diff-tbody, tr, td) { display: block; }
+.d2h-file-diff tr { content-visibility: auto; contain-intrinsic-block-size: auto 3em; }
 .d2h-file-diff .d2h-code-line { width: auto; padding-right: 0.5em; white-space: normal; }
 .d2h-file-diff .d2h-code-line-ctn { display: inline; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 767px) {

@@ -9,7 +9,7 @@ defineProps<{ on: boolean }>()
   <Transition name="veil">
     <div v-if="on" class="veil" aria-hidden="true">
       <ScanLine class="size-12 text-primary" />
-      <p class="text-base font-medium text-foreground">Processing…</p>
+      <p class="text-base font-medium text-foreground">{{ t('Processing…') }}</p>
     </div>
   </Transition>
 </template>

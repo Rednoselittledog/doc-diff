@@ -2,28 +2,28 @@
 
 **[English below](#english)**
 
-เทียบเอกสารสองเวอร์ชัน แล้วดูว่าแก้อะไรไปบ้างบนหน้าเอกสารจริง รองรับ Word, PDF และ TXT ทั้งหมดทำงานในเบราว์เซอร์ ไฟล์ไม่ถูกส่งออกจากเครื่อง
+เทียบเอกสารสองเวอร์ชัน แล้วดูว่าแก้อะไรไปบ้างบนหน้าเอกสารจริง รองรับ Word, PDF, TXT และ Markdown (`.md`) ใช้ได้ทั้งภาษาไทยและอังกฤษ ทั้งหมดทำงานในเบราว์เซอร์ ไฟล์ไม่ถูกส่งออกจากเครื่อง
 
 **ลองใช้:** https://docsdiff.vercel.app (มีไฟล์ตัวอย่างให้กดลองสามชุด ไม่ต้องมีไฟล์เอง)
 
 **หน้าแรก:** ลากไฟล์สองเวอร์ชันมาวาง แล้วเทียบให้ทันที
 
-![ลากไฟล์สัญญาสองเวอร์ชันมาวางบนหน้าแรก แล้วขึ้นผลเทียบ](docs/home.gif)
+![ลากไฟล์สัญญาสองเวอร์ชันมาวางบนหน้าแรก แล้วขึ้นผลเทียบ](docs/home-th.gif)
 
 **หน้าเปรียบเทียบ:** กดลูกศรไปทีละจุดที่แก้ สองฝั่งเลื่อนไปด้วยกัน
 
-![กดลูกศรไปทีละจุดที่แก้ในคู่มือพนักงานสองเวอร์ชัน แล้วเลื่อนอ่านพร้อมกันสองฝั่ง](docs/compare.gif)
+![กดลูกศรไปทีละจุดที่แก้ในคู่มือพนักงานสองเวอร์ชัน แล้วเลื่อนอ่านพร้อมกันสองฝั่ง](docs/compare-th.gif)
 
 ## วิธีใช้
 
-1. ลากไฟล์มาวางบนหน้าเว็บ หรือกด **Choose files** จะใส่ทีละไฟล์หรือหลายไฟล์พร้อมกันก็ได้
-2. ให้เวอร์ชันเก่าอยู่ช่อง **Before** และเวอร์ชันใหม่อยู่ช่อง **After** ถ้าวางทั้งสองไฟล์พร้อมกันที่หน้าแรก เว็บจะเรียงให้จากวันที่ของไฟล์ ถ้าสลับกันอยู่ให้กดปุ่มลูกศรตรงกลาง
+1. ลากไฟล์มาวางบนหน้าเว็บ หรือกด **เลือกไฟล์** จะใส่ทีละไฟล์หรือหลายไฟล์พร้อมกันก็ได้
+2. ให้เวอร์ชันเก่าอยู่ช่อง **ฉบับเก่า** และเวอร์ชันใหม่อยู่ช่อง **ฉบับใหม่** ถ้าวางทั้งสองไฟล์พร้อมกันที่หน้าแรก เว็บจะเรียงให้จากวันที่ของไฟล์ ถ้าสลับกันอยู่ให้กดปุ่มลูกศรตรงกลาง
 3. ดูผล: **สีแดง** คือข้อความที่ถูกลบ **สีเขียว** คือข้อความที่เพิ่มเข้ามา
 4. กดลูกศรขึ้นลง หรือ `Alt+↑` / `Alt+↓` เพื่อไปทีละจุดที่แก้
 
-ถ้าใส่เกินสองไฟล์ ไฟล์ที่เหลือจะรออยู่ในรายการ ลากไฟล์ไปวางช่อง Before หรือ After หรือกดปุ่ม Before / After ที่ไฟล์นั้น เพื่อเปลี่ยนคู่ที่เทียบ
+ถ้าใส่เกินสองไฟล์ ไฟล์ที่เหลือจะรออยู่ในรายการ ลากไฟล์ไปวางช่องฉบับเก่าหรือฉบับใหม่ หรือกดปุ่มฉบับเก่า / ฉบับใหม่ที่ไฟล์นั้น เพื่อเปลี่ยนคู่ที่เทียบ
 
-ไม่แน่ใจตรงไหน กด **How to use** มุมขวาบน มีคลิปสั้นให้ดูทีละเรื่อง และกดลองกับไฟล์ตัวอย่างต่อได้เลย
+ไม่แน่ใจตรงไหน กด **วิธีใช้** มุมขวาบน มีคลิปสั้นให้ดูทีละเรื่อง และกดลองกับไฟล์ตัวอย่างต่อได้เลย
 
 ## ทำอะไรได้บ้าง
 
@@ -32,6 +32,7 @@
 - **เลื่อนสองฝั่งพร้อมกัน** จับคู่จากข้อความที่ตรงกัน ถึงฝั่งหนึ่งจะเพิ่มมาหลายหน้า อีกฝั่งก็ยังตามทัน
 - **ซูมและเลือกข้อความพร้อมกัน** เลือกข้อความฝั่งหนึ่ง อีกฝั่งจะไฮไลต์ส่วนที่ตรงกันให้
 - **สามมุมมอง** หน้าเอกสาร, ข้อความสองคอลัมน์ และข้อความคอลัมน์เดียว (ค่าเริ่มต้นบนมือถือ)
+- **ภาษาไทยและอังกฤษ** เลือกตามภาษาของเบราว์เซอร์ให้ก่อน เปลี่ยนได้ที่ปุ่มมุมขวาบน
 - **ธีมสว่างและมืด**
 
 ## ความเป็นส่วนตัว
@@ -41,6 +42,7 @@
 ## ข้อจำกัด
 
 - เทียบเฉพาะข้อความ ถ้าแก้แค่รูปภาพ สี หรือขนาดตัวอักษร จะไม่ขึ้นว่าเปลี่ยน
+- ไฟล์ `.md` ในมุมมองเอกสารจะไม่โหลดรูป (แสดงชื่อรูปแทน) และแสดงแท็ก HTML เป็นข้อความ ถ้าแก้แค่เครื่องหมายจัดรูปแบบหรือลิงก์ ให้ดูในมุมมองข้อความ ซึ่งเทียบจากข้อความต้นฉบับ
 - PDF ที่สแกนมาเป็นภาพเทียบไม่ได้ เพราะไม่มีข้อความให้อ่าน แอปจะแจ้งว่าหน้าไหนอ่านไม่ได้
 - ไม่รองรับ `.doc` รุ่นเก่า ให้บันทึกเป็น `.docx` ก่อน และไฟล์ที่ใส่รหัสผ่านต้องเอารหัสออกก่อน
 - หน้าเอกสาร Word อาจจัดวางไม่ตรงกับในโปรแกรม Word ทุกจุด
@@ -64,7 +66,7 @@ npm run build    # สร้างเว็บแบบ static ไว้ที�
 
 ## ทำงานอย่างไร
 
-1. **เปิดไฟล์** `docx-preview` วาดหน้า Word และ `pdf.js` วาดหน้า PDF พร้อมชั้นข้อความ
+1. **เปิดไฟล์** `docx-preview` วาดหน้า Word และ `pdf.js` วาดหน้า PDF พร้อมชั้นข้อความ ส่วน `marked` แปลง Markdown เป็นหน้าเอกสาร
 2. **ตัดคำ** ใช้ `Intl.Segmenter` ที่มีในเบราว์เซอร์ จึงไม่ต้องโหลดพจนานุกรมเพิ่ม
 3. **เทียบ** ใช้ `diff` ใน Web Worker หน้าเว็บจึงยังใช้งานได้ระหว่างเทียบไฟล์ยาว และจำกัดเวลาไว้ไม่ให้ค้าง
 4. **ทำเครื่องหมาย** นำตำแหน่งที่ต่างกันกลับไปไฮไลต์บนหน้าเอกสาร
@@ -74,6 +76,8 @@ npm run build    # สร้างเว็บแบบ static ไว้ที�
 | `app/app.vue` | หน้าหลัก และการจัดการไฟล์ |
 | `app/utils/diff.ts` | ตัดคำและเทียบข้อความ |
 | `app/utils/docs.ts` | เปิดไฟล์ วาดหน้า และใส่ไฮไลต์ |
+| `app/utils/markdown.ts` | แปลง Markdown อย่างปลอดภัย |
+| `app/utils/i18n.ts` | ข้อความภาษาไทยและอังกฤษ |
 | `app/utils/scroll.ts` | จับคู่ตำแหน่งสำหรับเลื่อนพร้อมกัน |
 | `app/workers/diff.worker.ts` | งานเทียบที่แยกออกจากหน้าเว็บ |
 | `test/diff.test.ts` | เทสต์ |
@@ -84,7 +88,7 @@ npm run build    # สร้างเว็บแบบ static ไว้ที�
 
 ## English
 
-Compare two versions of a document and see every edit marked on the real page. Works with Word, PDF and TXT. Everything runs in your browser, so your files never leave your device.
+Compare two versions of a document and see every edit marked on the real page. Works with Word, PDF, TXT and Markdown (`.md`), in English and Thai. Everything runs in your browser, so your files never leave your device.
 
 **Try it:** https://docsdiff.vercel.app (three sets of example files are included)
 
@@ -114,6 +118,7 @@ Not sure about something? **How to use**, top right, shows each step as a short 
 - **Scrolls both sides together**, matched by the text they share. If one side gains several pages, the other still keeps up.
 - **Zooms and selects together.** Select text on one side and the matching text lights up on the other.
 - **Three views:** document pages, text in two columns, and text in one column (the default on phones).
+- **English and Thai.** Starts in your browser's language; switch with the button at the top right.
 - **Light and dark themes.**
 
 ### Privacy
@@ -123,6 +128,7 @@ There is no server that receives files. Documents are opened and compared entire
 ### Limits
 
 - Only text is compared. A change to just an image, a colour or a font size does not show.
+- On the document page, `.md` pictures are not loaded (their names show instead) and HTML tags appear as text. If only formatting marks or links changed, use the text view, which compares the source.
 - Scanned PDFs can't be compared because they contain no text. The app says which pages it can't read.
 - Old `.doc` files are not supported; save them as `.docx` first. Remove the password from protected files first.
 - Word pages may not be laid out exactly as they are in Word.
@@ -146,7 +152,7 @@ npm run build    # static site in .output/public
 
 ### How it works
 
-1. **Open:** `docx-preview` draws Word pages; `pdf.js` draws PDF pages with a text layer.
+1. **Open:** `docx-preview` draws Word pages; `pdf.js` draws PDF pages with a text layer; `marked` turns Markdown into a page.
 2. **Split into words:** the browser's own `Intl.Segmenter`, so there is no dictionary to download.
 3. **Compare:** `diff` in a Web Worker, so the page stays usable with long files. A time limit keeps it from hanging.
 4. **Mark:** the differences are placed back on the document pages as highlights.
@@ -156,6 +162,8 @@ npm run build    # static site in .output/public
 | `app/app.vue` | Main page and file handling |
 | `app/utils/diff.ts` | Word splitting and comparison |
 | `app/utils/docs.ts` | Opens files, draws pages, adds highlights |
+| `app/utils/markdown.ts` | Turns Markdown into safe HTML |
+| `app/utils/i18n.ts` | English and Thai text |
 | `app/utils/scroll.ts` | Matches positions for synced scrolling |
 | `app/workers/diff.worker.ts` | Runs the comparison off the main thread |
 | `test/diff.test.ts` | Tests |

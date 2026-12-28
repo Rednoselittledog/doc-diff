@@ -2,13 +2,13 @@
 import { ZoomIn, ZoomOut } from 'lucide-vue-next'
 
 const zoom = defineModel<number>({ required: true })
-defineProps<{ label: string }>()
+defineProps<{ label: 'before' | 'after' }>()
 const step = (d: number) => { zoom.value = Math.min(3, Math.max(0.3, Math.round((zoom.value + d) * 10) / 10)) }
 </script>
 
 <template>
-  <ButtonGroup :aria-label="`Zoom ${label}`">
-    <Button variant="outline" size="icon-sm" aria-label="Zoom out" :disabled="zoom <= 0.3" @click="step(-0.1)">
+  <ButtonGroup :aria-label="t(`Zoom ${label} document`)">
+    <Button variant="outline" size="icon-sm" :aria-label="t('Zoom out')" :disabled="zoom <= 0.3" @click="step(-0.1)">
       <ZoomOut />
     </Button>
     <Tooltip>
@@ -17,9 +17,9 @@ const step = (d: number) => { zoom.value = Math.min(3, Math.max(0.3, Math.round(
           {{ Math.round(zoom * 100) }}%
         </Button>
       </TooltipTrigger>
-      <TooltipContent>Reset to 100% · Ctrl + scroll to zoom</TooltipContent>
+      <TooltipContent>{{ t('Reset to 100% · Ctrl + scroll to zoom') }}</TooltipContent>
     </Tooltip>
-    <Button variant="outline" size="icon-sm" aria-label="Zoom in" :disabled="zoom >= 3" @click="step(0.1)">
+    <Button variant="outline" size="icon-sm" :aria-label="t('Zoom in')" :disabled="zoom >= 3" @click="step(0.1)">
       <ZoomIn />
     </Button>
   </ButtonGroup>

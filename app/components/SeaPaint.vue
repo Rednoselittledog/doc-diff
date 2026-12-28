@@ -3,7 +3,7 @@
 // Without WebGL the canvas hides and the parent's CSS gradient shows instead.
 const canvas = ref<HTMLCanvasElement>()
 const ok = ref(true)
-const SCALE = 0.6 // the picture is soft, so fewer pixels look the same and cost a third
+let scale = 0.6 // the picture is soft, so fewer pixels look the same and cost a third; a slow computer gets fewer still
 
 const FRAG = `precision highp float;
 uniform vec2 r; uniform float t; uniform vec2 m;
@@ -51,24 +51,48 @@ onMounted(() => {
   const still = matchMedia('(prefers-reduced-motion: reduce)')
   const goal = { x: 0, y: 0.2 }, at = { x: 0, y: 0.2 }
   let clock = 12, last = 0, frame = 0
+  // Slow frames, counted 40 at a time once the page has settled: first the picture gets coarser, then it holds still.
+  let prev = 0, seen = -60, late = 0, tired = false
+  function pace(now: number) {
+    const gap = now - prev
+    prev = now
+    if (gap > 250 || ++seen < 1) return // the tab was away, or the page is still starting
+    if (gap > 25) late++
+    if (seen < 40) return
+    if (late > 20) {
+      if (scale > 0.25) { scale *= 0.6; resize() }
+      else tired = true
+    }
+    seen = late = 0
+  }
+  function tick(now: number) {
+    pace(now)
+    if (tired) return
+    if (now - last > 30) draw(now) // the paint moves slowly: 30 frames a second look the same as 60
+    frame = requestAnimationFrame(tick)
+  }
   function draw(now: number) {
     clock += Math.min(Math.max(now - last, 0) / 1000, 0.05)
     last = now
-    at.x += (goal.x - at.x) * 0.05
-    at.y += (goal.y - at.y) * 0.05
+    at.x += (goal.x - at.x) * 0.1
+    at.y += (goal.y - at.y) * 0.1
     gl!.uniform2f(size, el.width, el.height)
     gl!.uniform1f(time, clock * 0.03)
     gl!.uniform2f(pointer, at.x, at.y)
     gl!.drawArrays(gl!.TRIANGLES, 0, 3)
-    if (!still.matches) frame = requestAnimationFrame(draw)
   }
-  function restart() { cancelAnimationFrame(frame); draw(last) }
-  const ro = new ResizeObserver(() => {
-    el.width = Math.max(1, el.clientWidth * SCALE)
-    el.height = Math.max(1, el.clientHeight * SCALE)
-    gl.viewport(0, 0, el.width, el.height)
-    restart()
-  })
+  function restart() {
+    cancelAnimationFrame(frame)
+    draw(last)
+    if (!still.matches) frame = requestAnimationFrame(tick)
+  }
+  function resize() {
+    el.width = Math.max(1, el.clientWidth * scale)
+    el.height = Math.max(1, el.clientHeight * scale)
+    gl!.viewport(0, 0, el.width, el.height)
+    draw(last)
+  }
+  const ro = new ResizeObserver(() => { resize(); restart() })
   ro.observe(el)
   still.addEventListener('change', restart)
   const stir = (e: PointerEvent) => {

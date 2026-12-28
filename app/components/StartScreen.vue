@@ -19,23 +19,23 @@ function lean(e: PointerEvent) {
     <SeaPaint />
 
     <div class="copy">
-      <h2 class="headline"><span>See what</span> <mark>changed</mark></h2>
+      <h2 class="headline"><span>{{ t('See what') }}</span> <mark>{{ t('changed') }}</mark></h2>
       <p class="mx-auto mt-5 max-w-md text-base text-pretty sm:text-lg">
-        Add the old and new version of a document. Every edit is marked on the real page.
+        {{ t('Add the old and new version of a document. Every edit is marked on the real page.') }}
       </p>
       <div class="glass mx-auto mt-6 max-w-lg rounded-[2.375rem] p-4 sm:p-5">
         <div class="flex flex-wrap justify-center gap-3">
-          <Button v-if="files" class="h-13 bg-[#5cf0b8] px-7 text-base text-[#021226] hover:bg-[#5cf0b8]/90" @click="emit('back')">Back to your files<ArrowRight class="size-5" /></Button>
-          <Button class="h-13 bg-white px-7 text-base text-[#021226] hover:bg-white/90" @click="emit('choose')"><FolderOpen class="size-5" />Choose files</Button>
+          <Button v-if="files" class="h-13 bg-[#5cf0b8] px-7 text-base text-[#021226] hover:bg-[#5cf0b8]/90" @click="emit('back')">{{ t('Back to your files') }}<ArrowRight class="size-5" /></Button>
+          <Button class="h-13 bg-white px-7 text-base text-[#021226] hover:bg-white/90" @click="emit('choose')"><FolderOpen class="size-5" />{{ t('Choose files') }}</Button>
         </div>
-        <p class="mt-4 font-medium"><span class="pointer-coarse:hidden">or drop both versions here</span><span class="hidden pointer-coarse:inline">Pick both versions at once</span></p>
-        <p class="mt-1 text-sm text-balance">The older file becomes Before, the newer one After</p>
+        <p class="mt-4 font-medium"><span class="pointer-coarse:hidden">{{ t('or drop both versions here') }}</span><span class="hidden pointer-coarse:inline">{{ t('Pick both versions at once') }}</span></p>
+        <p class="mt-1 text-sm text-balance">{{ t('The older file becomes Before, the newer one After') }}</p>
       </div>
-      <p class="mt-4 text-sm">Word, PDF, TXT · files stay on this device</p>
-      <p id="examples" class="mt-6 text-sm font-medium">No files at hand? Try an example</p>
+      <p class="mt-4 text-sm text-balance">Word, PDF, TXT, Markdown · {{ t('files stay on this device') }}</p>
+      <p id="examples" class="mt-6 text-sm font-medium">{{ t('No files at hand? Try an example') }}</p>
       <div class="mt-3 flex flex-wrap justify-center gap-2" role="group" aria-labelledby="examples">
         <Button v-for="(x, name) in EXAMPLES" :key="name" variant="ghost" class="glass h-11 px-5" :disabled="loading" @click="emit('example', name)">
-          {{ x.label }}<span class="font-normal opacity-80">{{ x.hint }}</span>
+          {{ t(x.label) }}<span class="font-normal opacity-80">{{ t(x.hint) }}</span>
         </Button>
       </div>
     </div>
@@ -43,14 +43,14 @@ function lean(e: PointerEvent) {
     <!-- The same rental agreement as the example files. -->
     <div class="sheets" aria-hidden="true">
       <div class="sheet before" lang="th">
-        <span class="tag bg-before text-before-foreground">Before<template v-if="dragging"> · older file</template></span>
+        <span class="tag bg-before text-before-foreground">{{ t('Before') }}<template v-if="dragging"> · {{ t('older file') }}</template></span>
         <b>สัญญาเช่าห้องพัก</b>
         <p>ผู้เช่าชำระค่าเช่าเดือนละ <del>5,000</del> บาท ภายในวันที่ <del>5</del> ของทุกเดือน</p>
         <p>สัญญานี้มีระยะเวลา <del>หนึ่ง</del>ปี นับจากวันที่ลงนาม</p>
         <p>ผู้เช่าดูแลทรัพย์สินในห้องให้อยู่ในสภาพดี</p>
       </div>
       <div class="sheet after" lang="th">
-        <span class="tag bg-after text-after-foreground">After<template v-if="dragging"> · newer file</template></span>
+        <span class="tag bg-after text-after-foreground">{{ t('After') }}<template v-if="dragging"> · {{ t('newer file') }}</template></span>
         <b>สัญญาเช่าห้องพัก</b>
         <p>ผู้เช่าชำระค่าเช่าเดือนละ <ins>5,500</ins> บาท ภายในวันที่ <ins>10</ins> ของทุกเดือน</p>
         <p>สัญญานี้มีระยะเวลา <ins>สอง</ins>ปี นับจากวันที่ลงนาม</p>
@@ -60,8 +60,8 @@ function lean(e: PointerEvent) {
     </div>
 
     <div class="drop-note" aria-hidden="true">
-      <p class="font-heading text-4xl font-semibold tracking-tight sm:text-5xl">Drop to compare</p>
-      <p class="mt-3 text-base">Anywhere on this page. File dates decide which is older.</p>
+      <p class="font-heading text-4xl font-semibold tracking-tight sm:text-5xl">{{ t('Drop to compare') }}</p>
+      <p class="mt-3 text-base">{{ t('Anywhere on this page. File dates decide which is older.') }}</p>
     </div>
   </section>
 </template>
@@ -90,6 +90,9 @@ function lean(e: PointerEvent) {
   display: block; padding-bottom: 0.12em; font-family: 'Fraunces', var(--font-heading); letter-spacing: -0.04em;
   background: linear-gradient(95deg, #45d5ea, #5cf0b8 70%); background-clip: text; color: transparent;
 }
+/* Thai stacks vowels and tone marks above and below its letters, so it needs the room Latin doesn't. */
+.headline:lang(th) { font-size: clamp(2.8rem, min(8.5vw, 11.5vh), 6rem); line-height: 1.28; letter-spacing: 0; }
+.headline:lang(th) mark { padding-bottom: 0; font-family: 'Mali', var(--font-heading); letter-spacing: 0; }
 /* Glass carries no colour of its own, only the blurred paint and a lit edge. */
 .glass { color: #fff; backdrop-filter: blur(14px) saturate(1.4); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.16); }
 button.glass:hover { color: #fff; background: rgb(255 255 255 / 0.14); }

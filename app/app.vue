@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { useDebounceFn, useEventListener } from '@vueuse/core'
-import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, ChevronUp, CircleQuestionMark, FileDiff, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, ChevronUp, CircleQuestionMark, FileDiff, Languages, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-vue-next'
 import type { Block, Common } from '~/utils/diff'
 import type { Anchor } from '~/utils/scroll'
 import type { Seg } from '~/utils/docs'
+import type { Key, Lang } from '~/utils/i18n'
 import type { Example } from '~/utils/examples'
 import type Guide from '~/components/Guide.vue'
 import type { TextJob } from '~/workers/diff.worker'
 
 type View = 'doc' | 'side-by-side' | 'line-by-line'
-const ACCEPT = '.docx,.pdf,.txt'
+const ACCEPT = '.docx,.pdf,.txt,.md,.markdown'
 
 // shallowRef: a File wrapped in a reactive proxy can't be read or compared by identity.
 const files = shallowRef<File[]>([])
@@ -34,7 +35,7 @@ watch(syncZoom, (on) => { if (on) zoomOld.value = zoomNew.value })
 const msg = ref('')
 const changes = ref<number | null>(null)
 const error = ref(false)
-const warnings = ref<string[]>([])
+const warnings = shallowRef<(() => string)[]>([]) // functions, so they follow a change of language
 const busy = ref(false)
 const both = computed(() => !!oldFile.value && !!newFile.value)
 const showPanes = computed(() => view.value === 'doc' || !both.value) // a lone file is always shown as its pages
@@ -53,6 +54,8 @@ const keepSpot = (body: Ref<HTMLElement | undefined>) => (z: number, prev: numbe
 }
 watch(zoomOld, keepSpot(oldBody))
 watch(zoomNew, keepSpot(newBody))
+const sharpen = useDebounceFn(() => drawn.forEach(watchPages), 200) // zoomed in, pages may need a finer picture
+watch([zoomOld, zoomNew], sharpen)
 
 // ---- Files: everything added stays in `files`; two of them fill the Before / After slots ----
 type Side = 'old' | 'new'
@@ -60,7 +63,7 @@ const picker = ref<HTMLInputElement>()
 let pickSide: Side | undefined
 function choose(side?: Side) { pickSide = side; picker.value?.click() }
 const dragging = shallowRef<File>()
-const notice = shallowRef<{ text: string, act?: { label: string, run: () => void }, pair?: readonly [File, File] }>()
+const notice = shallowRef<{ text: () => string, act?: { label: Key, run: () => void }, pair?: readonly [File, File] }>()
 watch([oldFile, newFile], ([o, n]) => { // a note about a pair goes once the pair changes
   const pair = notice.value?.pair
   if (pair && (pair[0] !== o || pair[1] !== n)) notice.value = undefined
@@ -80,16 +83,14 @@ function swap() { [oldFile.value, newFile.value] = [newFile.value, oldFile.value
 /** One file dropped on a slot goes there; otherwise empty slots fill up, oldest file first, and the rest wait in the tray. */
 function addFiles(list: File[], side?: Side) {
   notice.value = undefined
-  const skipped = list.filter(f => !/\.(docx|pdf|txt)$/i.test(f.name))
+  const skipped = list.filter(f => !/\.(docx|pdf|txt|md|markdown)$/i.test(f.name))
   const empty = list.filter(f => !f.size && !skipped.includes(f))
-  if (skipped.length || empty.length) {
-    notice.value = {
-      text: [
-        skipped.length && `Skipped ${skipped.map(f => f.name).join(', ')}. ${UNSUPPORTED}`,
-        empty.length && `Skipped ${empty.map(f => f.name).join(', ')}: the file is empty.`,
-      ].filter(Boolean).join(' '),
-    }
-  }
+  const names = (l: File[]) => ({ names: l.map(f => f.name).join(', ') })
+  const left = () => [
+    skipped.length && `${t('Skipped {names}.', names(skipped))} ${unsupported()}`,
+    empty.length && t('Skipped {names}: the file is empty.', names(empty)),
+  ].filter(Boolean).join(' ')
+  if (left()) notice.value = { text: left }
   const same = (x: File, y: File) => x.name === y.name && x.size === y.size && x.lastModified === y.lastModified
   const added: File[] = []
   for (const f of list) {
@@ -111,7 +112,7 @@ function addFiles(list: File[], side?: Side) {
   if (oldFile.value.lastModified > newFile.value.lastModified) swap()
   const placed = [oldFile.value, newFile.value] as const
   notice.value = {
-    text: [notice.value?.text, orderNote(...placed)].filter(Boolean).join(' '),
+    text: () => `${left()} ${orderNote(...placed)}`.trim(),
     act: { label: 'Swap', run: swap },
     pair: placed,
   }
@@ -122,7 +123,7 @@ function removeFile(f: File) {
   if (oldFile.value === f) oldFile.value = undefined
   if (newFile.value === f) newFile.value = undefined
   notice.value = {
-    text: `Removed ${f.name}.`,
+    text: () => t('Removed {name}.', { name: f.name }),
     act: { label: 'Undo', run: () => { [files.value, oldFile.value, newFile.value] = [[...before[0]], before[1], before[2]]; notice.value = undefined } },
   }
 }
@@ -174,7 +175,7 @@ async function loadExample(name: Example) {
     oldFile.value = known(list[0]!)
     newFile.value = known(list.at(-1)!)
   }
-  catch { notice.value = { text: 'The example files could not be loaded. Check your connection and try again.' } }
+  catch { notice.value = { text: () => t('The example files could not be loaded. Check your connection and try again.') } }
   finally { loadingExample.value = false }
 }
 function onPick(e: Event) {
@@ -199,6 +200,16 @@ onMounted(() => {
   catch { return }
   fetch('https://abacus.jasoncameron.dev/hit/rednoselittledog-docs-diff/visits', { credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {})
 })
+
+// Language: saved choice, else Thai for a browser set to Thai.
+try { lang.value = localStorage.getItem('lang') as Lang | null ?? (navigator.language.startsWith('th') ? 'th' : 'en') } catch {}
+watch(lang, (l) => { document.documentElement.lang = l }, { immediate: true })
+function setLang(l: Lang) {
+  lang.value = l
+  try { localStorage.setItem('lang', l) } catch {}
+  for (const m of document.querySelectorAll<HTMLElement>('mark.ghost')) m.title = t('Deleted: {text}', { text: m.textContent! })
+  if (error.value || (view.value !== 'doc' && changes.value === 0)) run() // these two write their text once
+}
 
 // Theme: saved choice, else system preference. shadcn-vue themes key off the `.dark` class.
 const theme = ref<'light' | 'dark'>('light')
@@ -226,7 +237,7 @@ function inWorker<T>(a: string, b: string, text?: TextJob) {
   const w = worker
   return new Promise<T>((resolve, reject) => {
     w.onmessage = (e) => { resolve(e.data); w.terminate() }
-    w.onerror = (e) => { reject(new Error(e.message.replace(/^Uncaught Error: /, '') || 'The comparison failed. Try again.')); w.terminate() }
+    w.onerror = (e) => { reject(new Error(t((e.message.replace(/^Uncaught Error: /, '') || 'The comparison failed. Try again.') as Key))); w.terminate() }
     w.postMessage({ a, b, text })
   })
 }
@@ -273,19 +284,15 @@ async function run() {
   warnings.value = []
   msg.value = ''
   if (textEl.value) textEl.value.innerHTML = ''
-  for (const f of drawn.keys()) if (f !== a && f !== b) drawn.delete(f)
+  for (const [f, host] of drawn) if (f !== a && f !== b) { closeDoc(host); drawn.delete(f) }
   if (!a) oldEl.value?.replaceChildren()
   if (!b) newEl.value?.replaceChildren()
   if (!a && !b) { busy.value = false; return }
   busy.value = true
   try {
     const named = <T,>(f: File, p: Promise<T>) => p.catch((e) => { throw new Error(openError(f.name, e)) })
-    const texts = Promise.all([a, b].map(f => f ? named(f, pageTexts(f)) : undefined))
-    texts.catch(() => {}) // reported where it is awaited
-    const checkText = async () => {
-      const [pa, pb] = await texts
-      if (my === token) warnings.value = [a && missingTextNote(a.name, pa!), b && missingTextNote(b.name, pb!)].filter(x => !!x) as string[]
-      return [pa, pb] as const
+    const checkText = (pa?: string[], pb?: string[]) => {
+      warnings.value = [a && (() => missingTextNote(a.name, pa!)), b && (() => missingTextNote(b.name, pb!))].filter(x => !!x && !!x()) as (() => string)[]
     }
     if (view.value === 'doc' || !a || !b) {
       const wanted = () => my === token
@@ -295,25 +302,28 @@ async function run() {
         const host = ready ?? document.createElement('div')
         if (ready) removeMarks(ready)
         if (el.firstChild !== host) el.replaceChildren(host)
+        if (ready) watchPages(ready)
         if (!f || ready) return host
         await named(f, renderDoc(f, host, wanted))
         if (wanted()) drawn.set(f, host)
         return host
       }
-      const [ha, hb] = await Promise.all([draw(a, oldEl.value!), draw(b, newEl.value!), checkText()])
+      const [ha, hb] = await Promise.all([draw(a, oldEl.value!), draw(b, newEl.value!)])
       if (my !== token) return
+      checkText(drawnTexts(ha), drawnTexts(hb))
       fitWidth()
       if (!a || !b) return
       const ta = indexText(ha), tb = indexText(hb)
       const r = await inWorker<ReturnType<typeof diffRanges>>(ta.text, tb.text)
       if (my !== token) return
-      if (r.coarse) warnings.value.push('These files differ a lot, so parts are compared line by line. Are they two versions of the same document?')
+      if (r.coarse) warnings.value = [...warnings.value, () => t('These files differ a lot, so parts are compared line by line. Are they two versions of the same document?')]
       ctx = { ia: applyMarks(ta.segs, r.del, 'del'), ib: applyMarks(tb.segs, r.ins, 'ins', r.ghosts), common: r.common, blocks: r.blocks }
       changes.value = r.changes
     }
     else {
-      const [pa, pb] = await checkText()
+      const [pa, pb] = await Promise.all([a, b].map(f => named(f, pageTexts(f))))
       if (my !== token) return
+      checkText(pa, pb)
       const ta = cleanText(pa!.join('\n')), tb = cleanText(pb!.join('\n'))
       const markup = await inWorker<string>(ta, tb, {
         names: [a.name, b.name],
@@ -321,7 +331,7 @@ async function run() {
         options: { outputFormat: view.value, drawFileList: false, matching: 'lines', diffStyle: 'word', colorScheme: theme.value as never },
       })
       if (my !== token) return
-      textEl.value!.innerHTML = markup // diff2html escapes the document text
+      textEl.value!.innerHTML = ta === tb ? markup.replace('File without changes', t('No differences')) : markup // diff2html escapes the document text
       snapTextHighlights(textEl.value!)
       if (ta === tb) changes.value = 0
     }
@@ -429,7 +439,7 @@ const setView = pickMode(view)
         <div class="mx-auto flex h-14 max-w-[1800px] items-center gap-3 px-4">
           <h1>
             <button
-              type="button" aria-label="Docs Diff, go to the start page" @click="goHome"
+              type="button" :aria-label="t('Docs Diff, go to the start page')" @click="goHome"
               class="-ml-1.5 flex cursor-pointer items-center gap-3 rounded-[1.125rem] p-1.5 pr-4 text-left leading-tight outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50"
               :class="atHome ? 'hover:bg-white/10' : 'hover:bg-accent'"
             >
@@ -438,25 +448,31 @@ const setView = pickMode(view)
               </span>
               <span>
                 <span class="block font-heading text-lg font-semibold leading-tight">Docs Diff</span>
-                <span v-if="!atHome" class="hidden text-xs font-normal text-muted-foreground sm:block">Your files stay on this device</span>
+                <span v-if="!atHome" class="hidden text-xs font-normal text-muted-foreground sm:block">{{ t('Your files stay on this device') }}</span>
               </span>
             </button>
           </h1>
           <div class="ml-auto flex items-center gap-1">
-            <Button variant="ghost" :class="atHome ? 'hover:bg-white/10! hover:text-white' : 'hover:bg-accent!'" class="max-sm:size-9 max-sm:p-0" aria-label="How to use" @click="openGuide">
-              <CircleQuestionMark class="size-5" /><span class="max-sm:hidden">How to use</span>
+            <Button variant="ghost" :class="atHome ? 'hover:bg-white/10! hover:text-white' : 'hover:bg-accent!'" class="max-sm:size-9 max-sm:p-0" :aria-label="t('How to use')" @click="openGuide">
+              <CircleQuestionMark class="size-5" /><span class="max-sm:hidden">{{ t('How to use') }}</span>
+            </Button>
+            <Button
+              variant="ghost" :class="atHome ? 'hover:bg-white/10! hover:text-white' : 'hover:bg-accent!'" class="max-sm:px-2.5" :lang="lang === 'th' ? 'en' : 'th'"
+              :aria-label="lang === 'th' ? 'Switch to English' : 'เปลี่ยนเป็นภาษาไทย'" @click="setLang(lang === 'th' ? 'en' : 'th')"
+            >
+              <Languages class="size-5" />{{ lang === 'th' ? 'EN' : 'ไทย' }}
             </Button>
             <Tooltip v-if="!atHome">
               <TooltipTrigger as-child>
                 <Button
-                  variant="ghost" size="icon" :aria-label="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+                  variant="ghost" size="icon" :aria-label="t(theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme')"
                   @click="theme = theme === 'dark' ? 'light' : 'dark'"
                 >
                   <Sun v-if="theme === 'dark'" />
                   <Moon v-else />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{{ theme === 'dark' ? 'Light' : 'Dark' }} theme</TooltipContent>
+              <TooltipContent>{{ t(theme === 'dark' ? 'Light theme' : 'Dark theme') }}</TooltipContent>
             </Tooltip>
           </div>
         </div>
@@ -466,9 +482,9 @@ const setView = pickMode(view)
       <input ref="picker" type="file" multiple hidden :accept="ACCEPT" @change="onPick">
       <StartScreen v-if="atHome" :loading="loadingExample" :files="files.length" :dragging="fileDrag" @choose="choose()" @example="loadExample" @back="home = false" />
       <p v-if="atHome && notice" role="status" class="panel fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-xl items-center gap-2 rounded-2xl px-4 py-3 text-sm shadow-lg">
-        <span class="flex-1">{{ notice.text }}</span>
-        <Button v-if="notice.act" size="sm" @click="notice.act.run">{{ notice.act.label }}</Button>
-        <Button size="sm" variant="ghost" @click="notice = undefined">Dismiss</Button>
+        <span class="flex-1">{{ notice.text() }}</span>
+        <Button v-if="notice.act" size="sm" @click="notice.act.run">{{ t(notice.act.label) }}</Button>
+        <Button size="sm" variant="ghost" @click="notice = undefined">{{ t('Dismiss') }}</Button>
       </p>
 
       <main v-show="!atHome" class="mx-auto max-w-[1800px] space-y-4 p-4" :style="{ '--chrome': filesOpen ? (showTray ? '28.75rem' : '24.75rem') : '16.25rem' }">
@@ -484,13 +500,13 @@ const setView = pickMode(view)
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
-                      variant="outline" size="icon" class="justify-self-center md:mb-4" aria-label="Swap before and after"
+                      variant="outline" size="icon" class="justify-self-center md:mb-4" :aria-label="t('Swap before and after')"
                       :disabled="!oldFile && !newFile" @click="swap"
                     >
                       <ArrowLeftRight class="rotate-90 md:rotate-0" />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Swap before and after</TooltipContent>
+                  <TooltipContent>{{ t('Swap before and after') }}</TooltipContent>
                 </Tooltip>
                 <FileDrop
                   :file="newFile" label="After (new version)" :accept="ACCEPT" tone="new"
@@ -502,53 +518,53 @@ const setView = pickMode(view)
                 @use="assign" @remove="removeFile" @drag="startDrag"
               />
               <div v-if="both && view === 'doc'" role="group" aria-labelledby="sync-label" class="flex flex-wrap items-center gap-x-4 gap-y-2 pb-4">
-                <span id="sync-label" class="text-sm text-muted-foreground">Move together</span>
+                <span id="sync-label" class="text-sm text-muted-foreground">{{ t('Move together') }}</span>
                 <div class="flex items-center gap-2">
                   <Switch id="sync-scroll" v-model="syncScroll" />
-                  <Label for="sync-scroll">Scroll</Label>
+                  <Label for="sync-scroll">{{ t('Scroll') }}</Label>
                 </div>
                 <div class="flex items-center gap-2">
                   <Switch id="sync-zoom" v-model="syncZoom" />
-                  <Label for="sync-zoom">Zoom</Label>
+                  <Label for="sync-zoom">{{ t('Zoom') }}</Label>
                 </div>
                 <div class="flex items-center gap-2">
                   <Switch id="sync-sel" v-model="syncSelection" />
-                  <Label for="sync-sel">Selection</Label>
+                  <Label for="sync-sel">{{ t('Selection') }}</Label>
                 </div>
               </div>
             </CollapsibleContent>
 
             <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <ToggleGroup v-if="both" type="single" size="sm" :class="SEG" :model-value="view" aria-label="View" @update:model-value="setView">
-                <ToggleGroupItem value="doc" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">Document</ToggleGroupItem>
-                <ToggleGroupItem value="side-by-side" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">Text, two columns</ToggleGroupItem>
-                <ToggleGroupItem value="line-by-line" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">Text, one column</ToggleGroupItem>
+              <ToggleGroup v-if="both" type="single" size="sm" :class="SEG" :model-value="view" :aria-label="t('View')" @update:model-value="setView">
+                <ToggleGroupItem value="doc" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">{{ t('Document') }}</ToggleGroupItem>
+                <ToggleGroupItem value="side-by-side" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">{{ t('Text, two columns') }}</ToggleGroupItem>
+                <ToggleGroupItem value="line-by-line" class="px-3 max-sm:px-2 max-sm:text-xs" :class="ON.primary">{{ t('Text, one column') }}</ToggleGroupItem>
               </ToggleGroup>
 
               <div v-if="!showPanes" class="flex items-center gap-2">
                 <Switch id="full-text" v-model="fullText" />
-                <Label for="full-text">Show full document</Label>
+                <Label for="full-text">{{ t('Show full document') }}</Label>
               </div>
 
               <div class="ml-auto flex flex-wrap items-center gap-3 text-xs text-muted-foreground" role="status">
                 <template v-if="both && view === 'doc'">
-                  <span class="flex items-center gap-1.5"><i class="legend del" />Deleted</span>
-                  <span class="flex items-center gap-1.5"><i class="legend ins" />Added</span>
+                  <span class="flex items-center gap-1.5"><i class="legend del" />{{ t('Deleted') }}</span>
+                  <span class="flex items-center gap-1.5"><i class="legend ins" />{{ t('Added') }}</span>
                 </template>
                 <Badge v-if="!busy && (changes || (changes === 0 && !warnings.length))" class="h-7 px-3 text-sm" :variant="changes ? 'default' : 'outline'">
-                  {{ !changes ? 'No differences' : current >= 0 ? `${current + 1} of ${changes}` : `${changes} change${changes > 1 ? 's' : ''}` }}
+                  {{ !changes ? t('No differences') : current >= 0 ? t('{i} of {n}', { i: current + 1, n: changes }) : t(changes > 1 ? '{n} changes' : '{n} change', { n: changes }) }}
                 </Badge>
-                <ButtonGroup v-if="view === 'doc' && changes" aria-label="Jump between changes">
-                  <Button variant="outline" size="icon-sm" aria-label="Previous change" title="Previous change (Alt+↑)" @click="goTo(-1)">
+                <ButtonGroup v-if="view === 'doc' && changes" :aria-label="t('Jump between changes')">
+                  <Button variant="outline" size="icon-sm" :aria-label="t('Previous change')" :title="`${t('Previous change')} (Alt+↑)`" @click="goTo(-1)">
                     <ArrowUp />
                   </Button>
-                  <Button variant="outline" size="icon-sm" aria-label="Next change" title="Next change (Alt+↓)" @click="goTo(1)">
+                  <Button variant="outline" size="icon-sm" :aria-label="t('Next change')" :title="`${t('Next change')} (Alt+↓)`" @click="goTo(1)">
                     <ArrowDown />
                   </Button>
                 </ButtonGroup>
                 <CollapsibleTrigger as-child>
                   <Button variant="outline" size="sm" @click="keepOpen = true">
-                    {{ filesOpen ? 'Hide files and options' : 'Files and options' }}
+                    {{ t(filesOpen ? 'Hide files and options' : 'Files and options') }}
                     <ChevronUp v-if="filesOpen" />
                     <ChevronDown v-else />
                   </Button>
@@ -557,18 +573,18 @@ const setView = pickMode(view)
             </div>
             <p v-if="error" role="alert" class="mt-3 rounded-2xl bg-destructive/15 px-4 py-3 text-sm">{{ msg }}</p>
             <p v-if="notice" role="status" class="mt-3 flex items-center gap-2 text-sm">
-              {{ notice.text }}
-              <Button v-if="notice.act" size="xs" variant="outline" @click="notice.act.run">{{ notice.act.label }}</Button>
-              <Button size="xs" variant="ghost" @click="notice = undefined">Dismiss</Button>
+              {{ notice.text() }}
+              <Button v-if="notice.act" size="xs" variant="outline" @click="notice.act.run">{{ t(notice.act.label) }}</Button>
+              <Button size="xs" variant="ghost" @click="notice = undefined">{{ t('Dismiss') }}</Button>
             </p>
             <div v-if="warnings.length" role="alert" class="mt-3 rounded-2xl bg-before/20 px-4 py-3 text-sm">
-              <p v-for="w in warnings" :key="w">{{ w }}</p>
+              <p v-for="w in warnings" :key="w()">{{ w() }}</p>
             </div>
           </CardContent>
         </Card>
         </Collapsible>
 
-        <p role="status" class="sr-only">{{ loading ? 'Processing…' : '' }}</p>
+        <p role="status" class="sr-only">{{ loading ? t('Processing…') : '' }}</p>
         <div v-show="showPanes" class="grid gap-4" :class="collapsed ? 'grid-cols-[3rem_1fr]' : 'lg:grid-cols-2'">
           <!-- Old document -->
           <Card class="pane panel relative min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${oldMode}`">
@@ -576,30 +592,30 @@ const setView = pickMode(view)
             <div v-if="collapsed" class="flex h-full flex-col items-center gap-3 py-2">
               <Tooltip>
                 <TooltipTrigger as-child>
-                  <Button variant="ghost" size="icon-sm" class="hover:bg-accent! aria-expanded:bg-transparent" aria-label="Expand before document" :aria-expanded="false" @click="collapsed = false">
+                  <Button variant="ghost" size="icon-sm" class="hover:bg-accent! aria-expanded:bg-transparent" :aria-label="t('Show before document')" :aria-expanded="false" @click="collapsed = false">
                     <PanelLeftOpen />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="right">Show before document</TooltipContent>
+                <TooltipContent side="right">{{ t('Show before document') }}</TooltipContent>
               </Tooltip>
-              <span class="text-xs font-medium text-muted-foreground [writing-mode:vertical-rl]">Before · {{ oldFile?.name ?? 'no file' }}</span>
+              <span class="text-xs font-medium text-muted-foreground [writing-mode:vertical-rl]">{{ t('Before') }} · {{ oldFile?.name ?? t('no file') }}</span>
             </div>
             <template v-else>
               <div class="flex min-h-13 flex-wrap items-center gap-2 bg-linear-to-r from-before/20 dark:from-before/10 to-transparent px-4 py-2.5">
                 <Tooltip>
                   <TooltipTrigger as-child>
-                    <Button variant="ghost" size="icon-sm" class="hover:bg-accent! aria-expanded:bg-transparent" aria-label="Collapse before document" :aria-expanded="true" @click="collapsed = true">
+                    <Button variant="ghost" size="icon-sm" class="hover:bg-accent! aria-expanded:bg-transparent" :aria-label="t('Hide before document')" :aria-expanded="true" @click="collapsed = true">
                       <PanelLeftClose />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Hide before document</TooltipContent>
+                  <TooltipContent>{{ t('Hide before document') }}</TooltipContent>
                 </Tooltip>
-                <Badge class="bg-before text-before-foreground">Before</Badge>
+                <Badge class="bg-before text-before-foreground">{{ t('Before') }}</Badge>
                 <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ oldFile?.name ?? '—' }}</span>
-                <ZoomControl v-if="oldFile" v-model="zoomOld" label="before document" />
-                <ToggleGroup v-if="both" type="single" size="sm" :class="SEG" :model-value="oldMode" aria-label="Before document display" @update:model-value="setOldMode">
-                  <ToggleGroupItem value="del" :class="ON.del">Deletions</ToggleGroupItem>
-                  <ToggleGroupItem value="original" :class="ON.plain">No marks</ToggleGroupItem>
+                <ZoomControl v-if="oldFile" v-model="zoomOld" label="before" />
+                <ToggleGroup v-if="both" type="single" size="sm" :class="SEG" :model-value="oldMode" :aria-label="t('Before document display')" @update:model-value="setOldMode">
+                  <ToggleGroupItem value="del" :class="ON.del">{{ t('Deletions') }}</ToggleGroupItem>
+                  <ToggleGroupItem value="original" :class="ON.plain">{{ t('No marks') }}</ToggleGroupItem>
                 </ToggleGroup>
               </div>
             </template>
@@ -619,13 +635,13 @@ const setView = pickMode(view)
           <Card class="pane panel relative min-w-0 gap-0 overflow-hidden rounded-3xl py-0 ring-0" :class="`mode-${newMode}`">
             <CompareOverlay :on="loading && !!newFile" />
             <div class="flex min-h-13 flex-wrap items-center gap-2 bg-linear-to-r from-after/20 dark:from-after/10 to-transparent px-4 py-2.5">
-              <Badge class="bg-after text-after-foreground">After</Badge>
+              <Badge class="bg-after text-after-foreground">{{ t('After') }}</Badge>
               <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ newFile?.name ?? '—' }}</span>
-              <ZoomControl v-if="newFile" v-model="zoomNew" label="after document" />
-              <ToggleGroup v-if="both" type="single" size="sm" :class="SEG" :model-value="newMode" aria-label="After document display" @update:model-value="setNewMode">
-                <ToggleGroupItem value="diff" :class="ON.primary">All changes</ToggleGroupItem>
-                <ToggleGroupItem value="add" :class="ON.ins">Additions</ToggleGroupItem>
-                <ToggleGroupItem value="original" :class="ON.plain">No marks</ToggleGroupItem>
+              <ZoomControl v-if="newFile" v-model="zoomNew" label="after" />
+              <ToggleGroup v-if="both" type="single" size="sm" :class="SEG" :model-value="newMode" :aria-label="t('After document display')" @update:model-value="setNewMode">
+                <ToggleGroupItem value="diff" :class="ON.primary">{{ t('All changes') }}</ToggleGroupItem>
+                <ToggleGroupItem value="add" :class="ON.ins">{{ t('Additions') }}</ToggleGroupItem>
+                <ToggleGroupItem value="original" :class="ON.plain">{{ t('No marks') }}</ToggleGroupItem>
               </ToggleGroup>
             </div>
             <div ref="newBody" class="doc-body" @scroll="onScroll(false)" @wheel.ctrl.prevent="zoomNew = wheelZoom(zoomNew, $event)">
@@ -651,8 +667,8 @@ const setView = pickMode(view)
           :class="[z.cls, over === z.side && 'scale-102 outline-4 outline-offset-4 outline-foreground']"
           @dragover.prevent="over = z.side" @drop.prevent.stop="onDrop($event, z.side)"
         >
-          <p class="font-heading text-3xl font-semibold">Drop here for {{ z.name }}</p>
-          <p>{{ z.hint }}</p>
+          <p class="font-heading text-3xl font-semibold">{{ t('Drop here for {name}', { name: t(z.name) }) }}</p>
+          <p>{{ t(z.hint) }}</p>
         </div>
       </div>
     </div>

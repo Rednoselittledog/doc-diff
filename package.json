@@ -18,6 +18,7 @@
     "docx-preview": "^0.4.1",
     "lucide-vue-next": "^1.0.0",
     "mammoth": "^1.13.0",
+    "marked": "^18.4.4",
     "nuxt": "^4.7.1",
     "pdfjs-dist": "^6.5.438",
     "reka-ui": "^2.12.0",

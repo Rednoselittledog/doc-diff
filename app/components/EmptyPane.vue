@@ -15,7 +15,7 @@ defineProps<{ tone: 'old' | 'new', over: boolean }>()
     <span class="mb-3 grid size-14 place-items-center rounded-2xl" :class="tone === 'old' ? 'bg-before text-before-foreground' : 'bg-after text-after-foreground'">
       <FileUp class="size-6" />
     </span>
-    <span class="font-heading text-xl font-semibold">{{ over ? 'Drop' : 'Add' }} the {{ tone === 'old' ? 'old' : 'new' }} version here</span>
-    <span class="text-sm">Drop a file or click to choose · .docx, .pdf, .txt</span>
+    <span class="font-heading text-xl font-semibold">{{ t(`${over ? 'Drop' : 'Add'} the ${tone} version here`) }}</span>
+    <span class="text-sm">{{ t('Drop a file or click to choose') }} · {{ FILE_TYPES }}</span>
   </button>
 </template>

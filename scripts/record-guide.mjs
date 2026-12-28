@@ -1,9 +1,10 @@
-// Records the clips in public/guide and the GIFs in docs from the running app.
+// Records the clips in public/guide and the GIFs in docs from the running app, once in English and once in Thai.
 // Needs Chrome (or CHROME=path) and ffmpeg. Usage: npm run dev, then: node scripts/record-guide.mjs [url] [clip…]
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { lang, t } from '../app/utils/i18n.ts'
 
 const [url = 'http://localhost:3000/', ...only] = process.argv.slice(2)
 const PORT = 9391, W = 1110, H = 740
@@ -74,9 +75,10 @@ const HELPERS = `(() => {
   window.G = { sleep, move, click, btn, mid, press, fire, drag }
 })()`
 
-const example = label => `(async () => { G.btn(${JSON.stringify(label)}).click() })()`
-const settled = `/\\d+ changes?/.test(document.querySelector('main').innerText) && !document.querySelector('.veil')`
-const CLIPS = {
+const L = (key, values) => JSON.stringify(t(key, values)) // a label as the page shows it, quoted for its script
+const example = label => `G.btn(${L(label)}).click()`
+const settled = `/\\d+ (changes?|จุด)/.test(document.querySelector('main').innerText) && !document.querySelector('.veil')`
+const clips = () => ({
   add: {
     play: `(async () => {
       const names = ['contract-before.docx', 'contract-after.docx'], dt = new DataTransfer()
@@ -96,16 +98,16 @@ const CLIPS = {
       await G.sleep(500); await G.move([li.getBoundingClientRect().x + 60, G.mid(li)[1]]); await G.sleep(200); await G.press()
       const g = li.cloneNode(true); g.style.width = li.offsetWidth + 'px'
       const dt = new DataTransfer(); G.fire(li, 'dragstart', dt); await G.sleep(60)
-      await G.drag(dt, g, () => [...document.querySelectorAll('.fixed p')].find(p => p.textContent.includes('for Before')).parentElement, 1200)
+      await G.drag(dt, g, () => [...document.querySelectorAll('.fixed p')].find(p => p.textContent === ${L('Drop here for {name}', { name: t('Before') })}).parentElement, 1200)
       G.fire(li, 'dragend', dt); await G.sleep(1900)
-      await G.click('Use policy-draft-3.docx as after'); await G.sleep(2400)
+      await G.click(${L('Use {name} as after', { name: 'policy-draft-3.docx' })}); await G.sleep(2400)
     })()`,
   },
   read: {
     before: example('Long PDF'),
     play: `(async () => {
-      await G.sleep(700); await G.click('Next change'); await G.sleep(1300)
-      for (let i = 0; i < 2; i++) { await G.press(); G.btn('Next change').click(); await G.sleep(1300) }
+      await G.sleep(700); await G.click(${L('Next change')}); await G.sleep(1300)
+      for (let i = 0; i < 2; i++) { await G.press(); G.btn(${L('Next change')}).click(); await G.sleep(1300) }
       const pane = document.querySelectorAll('.doc-body')[1]; await G.move(G.mid(pane), 700)
       const from = pane.scrollTop, t0 = performance.now()
       for (let k = 0; k < 1;) { await new Promise(requestAnimationFrame); k = Math.min(1, (performance.now() - t0) / 2600); pane.scrollTop = from + 1500 * k * k * (3 - 2 * k) }
@@ -116,21 +118,27 @@ const CLIPS = {
   view: {
     before: example('Contract'),
     play: `(async () => {
-      await G.sleep(700); await G.click('Text, two columns'); await G.sleep(2100)
-      await G.click('Text, one column'); await G.sleep(2100)
-      await G.click('Document'); await G.sleep(1800)
+      await G.sleep(700); await G.click(${L('Text, two columns')}); await G.sleep(2100)
+      await G.click(${L('Text, one column')}); await G.sleep(2100)
+      await G.click(${L('Document')}); await G.sleep(1800)
     })()`,
   },
-}
+})
 
 const ffmpeg = (...a) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...a])
 try {
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false })
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
-  for (const [name, clip] of Object.entries(CLIPS)) {
-    if (only.length && !only.includes(name)) continue
+  const list = ['en', 'th'].flatMap((l) => {
+    lang.value = l
+    return Object.entries(clips()).filter(([n]) => !only.length || only.includes(n)).map(([n, clip]) => [l === 'th' ? `${n}-th` : n, clip, l])
+  })
+  for (const [name, clip, l] of list) {
     await send('Page.navigate', { url })
+    await wait(500)
+    await run(`localStorage.setItem('lang', '${l}')`)
+    await send('Page.reload')
     await wait(500)
     await until(`document.querySelector('.start') && document.fonts.status === 'loaded'`)
     await wait(1200)
@@ -141,17 +149,17 @@ try {
     await run(clip.play)
     const end = Date.now() / 1000 // a page at rest sends no frames, so the last one is held until here
     await send('Page.stopScreencast')
-    const list = frames.map(([t, data], i) => {
+    const shots = frames.map(([t, data], i) => {
       const file = join(work, `${name}-${i}.jpg`)
       writeFileSync(file, Buffer.from(data, 'base64'))
       return `file '${file.replaceAll('\\', '/')}'\nduration ${Math.max(0.01, (frames[i + 1]?.[0] ?? end) - t).toFixed(4)}`
     })
     const txt = join(work, `${name}.txt`), mp4 = `public/guide/${name}.mp4`
-    writeFileSync(txt, [...list, list.at(-1).split('\n')[0]].join('\n')) // ffmpeg drops the last duration unless its file is named again
+    writeFileSync(txt, [...shots, shots.at(-1).split('\n')[0]].join('\n')) // ffmpeg drops the last duration unless its file is named again
     const input = ['-f', 'concat', '-safe', '0', '-i', txt]
     ffmpeg(...input, '-vf', 'fps=24,format=yuv420p', '-c:v', 'libx264', '-crf', '27', '-preset', 'slow', '-movflags', '+faststart', '-an', mp4)
     ffmpeg('-i', mp4, '-frames:v', '1', '-q:v', '5', `public/guide/${name}.jpg`)
-    if (clip.gif) ffmpeg(...input, '-vf', 'fps=10,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle', `docs/${clip.gif}.gif`)
+    if (clip.gif) ffmpeg(...input, '-vf', 'fps=10,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle', `docs/${clip.gif}${l === 'th' ? '-th' : ''}.gif`)
     console.log(name, frames.length, 'frames')
     frames = null
   }

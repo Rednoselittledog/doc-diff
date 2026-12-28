@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { diffRanges, mapRange, snapToWords } from '../app/utils/diff.ts'
 import { mapY, monotonic } from '../app/utils/scroll.ts'
+import { TH, lang, t } from '../app/utils/i18n.ts'
+import { markdownHtml } from '../app/utils/markdown.ts'
 import { isSafeHref, missingTextNote, openError, orderNote } from '../app/utils/text.ts'
 
 test('replace + insert', () => {
@@ -110,4 +112,19 @@ test('the order note names both files, and warns when dates are too close to tel
   const f = (name: string, lastModified: number) => new File(['x'], name, { lastModified })
   assert.match(orderNote(f('a.docx', 0), f('b.docx', 86_400_000 * 40)), /Before: a\.docx, .*After: b\.docx/)
   assert.match(orderNote(f('a.docx', 1000), f('b.docx', 5000)), /nearly the same date/)
+})
+
+test('every Thai line keeps the names of its English line', () => {
+  const names = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort()
+  for (const [en, th] of Object.entries(TH)) assert.deepEqual(names(th), names(en), en)
+  lang.value = 'th'
+  assert.equal(t('{i} of {n}', { i: 2, n: 8 }), '2 จาก 8')
+  lang.value = 'en'
+})
+
+test('Markdown from a file cannot run code or fetch pictures', () => {
+  const html = markdownHtml('---\ntitle: x\n---\n# Hi <img src=x onerror=alert(1)>\n\n<script>alert(1)</script>\n\n![logo](https://a.test/b.png) a<br>b\n')
+  assert.doesNotMatch(html, /<(script|img)/i)
+  assert.match(html, /^<pre>---\ntitle: x\n---<\/pre><h1>Hi &#60;img/)
+  assert.match(html, /&#60;script&#62;.*logo.*a<br>b/s)
 })

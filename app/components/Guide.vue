@@ -16,7 +16,8 @@ export type Topic = typeof TOPICS[number]['id']
 const dialog = ref<HTMLDialogElement>()
 const video = ref<HTMLVideoElement>()
 const topic = ref<Topic>('add')
-const now = computed(() => TOPICS.find(t => t.id === topic.value)!)
+const now = computed(() => TOPICS.find(x => x.id === topic.value)!)
+const clip = computed(() => lang.value === 'th' ? `${topic.value}-th` : topic.value) // the clips show the app in the same language
 const opened = ref(false)
 const playing = ref(false)
 
@@ -44,33 +45,33 @@ function tryIt() {
   <dialog ref="dialog" class="guide panel" aria-labelledby="guide-title" @close="opened = false" @click.self="dialog!.close()">
     <div v-if="opened" class="p-4 sm:p-6">
       <div class="mb-4 flex items-center justify-between gap-3">
-        <h2 id="guide-title" class="font-heading text-2xl font-semibold">How to use Docs Diff</h2>
-        <Button variant="ghost" size="icon" aria-label="Close" @click="dialog!.close()"><X /></Button>
+        <h2 id="guide-title" class="font-heading text-2xl font-semibold">{{ t('How to use Docs Diff') }}</h2>
+        <Button variant="ghost" size="icon" :aria-label="t('Close')" @click="dialog!.close()"><X /></Button>
       </div>
       <div class="grid gap-4 md:grid-cols-[15rem_1fr] md:gap-6">
-        <div class="flex flex-wrap content-start gap-1.5 md:flex-col" role="group" aria-label="Topics">
+        <div class="flex flex-wrap content-start gap-1.5 md:flex-col" role="group" :aria-label="t('Topics')">
           <button
-            v-for="t in TOPICS" :key="t.id" type="button" :aria-pressed="t.id === topic"
+            v-for="x in TOPICS" :key="x.id" type="button" :aria-pressed="x.id === topic"
             class="cursor-pointer rounded-2xl px-3.5 py-2 text-left text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 md:py-3 md:text-base"
-            :class="t.id === topic ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-accent'"
-            @click="topic = t.id"
+            :class="x.id === topic ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-accent'"
+            @click="topic = x.id"
           >
-            {{ t.title }}
+            {{ t(x.title) }}
           </button>
         </div>
         <div class="min-w-0">
           <div class="relative overflow-hidden rounded-2xl bg-muted">
             <video
-              :key="topic" ref="video" class="block aspect-[3/2] w-full" :src="`/guide/${topic}.mp4`" :poster="`/guide/${topic}.jpg`"
-              loop muted playsinline :autoplay="!still()" :aria-label="`Recording: ${now.title}`" @play="playing = true" @pause="playing = false" @emptied="playing = false"
+              :key="clip" ref="video" class="block aspect-[3/2] w-full" :src="`/guide/${clip}.mp4`" :poster="`/guide/${clip}.jpg`"
+              loop muted playsinline :autoplay="!still()" :aria-label="t('Recording: {title}', { title: t(now.title) })" @play="playing = true" @pause="playing = false" @emptied="playing = false"
             />
-            <Button size="icon" class="absolute bottom-3 right-3" :aria-label="playing ? 'Pause the recording' : 'Play the recording'" @click="toggle">
+            <Button size="icon" class="absolute bottom-3 right-3" :aria-label="t(playing ? 'Pause the recording' : 'Play the recording')" @click="toggle">
               <Pause v-if="playing" /><Play v-else />
             </Button>
           </div>
           <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p class="min-w-0 flex-[1_1_18rem] text-base text-pretty">{{ now.text }}</p>
-            <Button @click="tryIt">Try it with example files</Button>
+            <p class="min-w-0 flex-[1_1_18rem] text-base text-pretty">{{ t(now.text) }}</p>
+            <Button @click="tryIt">{{ t('Try it with example files') }}</Button>
           </div>
         </div>
       </div>
