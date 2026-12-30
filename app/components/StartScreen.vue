@@ -66,7 +66,7 @@ function lean(e: PointerEvent) {
 
     <p class="credit">
       <img src="/credit/page.svg" alt=""><img src="/credit/admin.svg" alt="" class="admin">
-      <span>{{ t('Page') }} <a href="https://www.facebook.com/1459073940633487" target="_blank" rel="noopener">ติดบัฟ AI ขึ้นแรงค์ S+</a> · {{ t('by') }} แอดปลานิล</span>
+      <span class="text-left max-sm:grid"><span>{{ t('Page') }} <a href="https://www.facebook.com/1459073940633487" target="_blank" rel="noopener">ติดบัฟ AI ขึ้นแรงค์ S+</a></span><span><span class="max-sm:hidden">&nbsp;· </span>{{ t('made by') }} แอดปลานิล</span></span>
     </p>
   </section>
 </template>
@@ -109,7 +109,7 @@ button.glass:hover { color: #fff; background: rgb(255 255 255 / 0.14); }
 .credit img { flex: none; width: 2rem; height: 2rem; border-radius: 50%; }
 .credit img:first-child { position: relative; z-index: 1; margin-right: -0.4rem; } /* the front circle of the two */
 .credit .admin { padding: 0.2rem; background: #fff; }
-.credit span { margin-left: 0.6rem; }
+.credit > span { margin-left: 0.6rem; }
 .credit a { display: inline-block; font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; }
 
 .sheets { position: absolute; inset: 0; z-index: -1; perspective: 1100px; pointer-events: none; }
