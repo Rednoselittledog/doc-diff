@@ -26,6 +26,8 @@ export const TH = {
   'pick any two': 'เลือกคู่ไหนก็ได้',
   'Long PDF': 'PDF ยาว',
   '8 and 10 pages': '8 และ 10 หน้า',
+  'Made by': 'ทำโดย',
+  'Follow on Facebook:': 'ติดตามได้ที่เพจ',
   'older file': 'ไฟล์ที่เก่ากว่า',
   'newer file': 'ไฟล์ที่ใหม่กว่า',
   'Drop to compare': 'วางเพื่อเทียบ',

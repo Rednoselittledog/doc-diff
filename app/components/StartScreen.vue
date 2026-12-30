@@ -63,6 +63,11 @@ function lean(e: PointerEvent) {
       <p class="font-heading text-4xl font-semibold tracking-tight sm:text-5xl">{{ t('Drop to compare') }}</p>
       <p class="mt-3 text-base">{{ t('Anywhere on this page. File dates decide which is older.') }}</p>
     </div>
+
+    <p class="credit">
+      {{ t('Made by') }} แอดปลานิล · {{ t('Follow on Facebook:') }}
+      <a href="https://www.facebook.com/1459073940633487" target="_blank" rel="noopener">ติดบัฟ AI ขึ้นแรงค์ S+</a>
+    </p>
   </section>
 </template>
 
@@ -100,6 +105,9 @@ button.glass:hover { color: #fff; background: rgb(255 255 255 / 0.14); }
 .copy { transition: opacity 0.25s; }
 .drop-note { position: fixed; inset: calc(20vh + 22rem) 1rem auto; opacity: 0; translate: 0 16px; pointer-events: none; transition: opacity 0.3s, translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
+.credit { position: absolute; inset: auto 1rem 0.75rem; font-size: 0.875rem; text-wrap: balance; text-shadow: 0 0 6px #021226, 0 0 14px #021226; transition: opacity 0.25s; }
+.credit a { display: inline-block; font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; }
+
 .sheets { position: absolute; inset: 0; z-index: -1; perspective: 1100px; pointer-events: none; }
 .sheet {
   position: absolute; top: 24%; width: var(--w); padding: 2rem 1.25rem 1.5rem; text-align: left;
@@ -132,7 +140,7 @@ button.glass:hover { color: #fff; background: rgb(255 255 255 / 0.14); }
   .sheet.before { margin-right: -1rem; }
 }
 /* Files over the page: the words step aside and the two sheets come together to receive them. */
-.start.dragging .copy { opacity: 0; }
+.start.dragging :is(.copy, .credit) { opacity: 0; }
 .start.dragging .drop-note { opacity: 1; translate: none; }
 .start.dragging .sheets { position: fixed; inset: 0; margin: 0; }
 .start.dragging .sheet { position: absolute; top: 20vh !important; width: var(--w); margin: 0; scale: 1.12; }
@@ -142,6 +150,6 @@ button.glass:hover { color: #fff; background: rgb(255 255 255 / 0.14); }
 @keyframes rise { from { translate: 0 24px; } }
 @media (prefers-reduced-motion: reduce) {
   .sheet, .headline { animation: none; }
-  .sheet, .copy, .drop-note { transition: none; }
+  .sheet, .copy, .credit, .drop-note { transition: none; }
 }
 </style>

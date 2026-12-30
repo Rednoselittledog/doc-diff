@@ -6,6 +6,8 @@
 
 **ลองใช้:** https://docsdiff.vercel.app (มีไฟล์ตัวอย่างให้กดลองสามชุด ไม่ต้องมีไฟล์เอง)
 
+**ทำโดย** แอดปลานิล · ติดตามได้ที่เพจ Facebook [ติดบัฟ AI ขึ้นแรงค์ S+](https://www.facebook.com/1459073940633487)
+
 **หน้าแรก:** ลากไฟล์สองเวอร์ชันมาวาง แล้วเทียบให้ทันที
 
 ![ลากไฟล์สัญญาสองเวอร์ชันมาวางบนหน้าแรก แล้วขึ้นผลเทียบ](docs/home-th.gif)
@@ -91,6 +93,8 @@ npm run build    # สร้างเว็บแบบ static ไว้ที�
 Compare two versions of a document and see every edit marked on the real page. Works with Word, PDF, TXT and Markdown (`.md`), in English and Thai. Everything runs in your browser, so your files never leave your device.
 
 **Try it:** https://docsdiff.vercel.app (three sets of example files are included)
+
+**Made by** แอดปลานิล · Follow on Facebook: [ติดบัฟ AI ขึ้นแรงค์ S+](https://www.facebook.com/1459073940633487)
 
 **Start page:** drop two versions and the comparison starts.
 
