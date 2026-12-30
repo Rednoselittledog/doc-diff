@@ -65,8 +65,8 @@ function lean(e: PointerEvent) {
     </div>
 
     <p class="credit">
-      {{ t('Made by') }} แอดปลานิล · {{ t('Follow on Facebook:') }}
-      <a href="https://www.facebook.com/1459073940633487" target="_blank" rel="noopener">ติดบัฟ AI ขึ้นแรงค์ S+</a>
+      <img src="/credit/page.svg" alt=""><img src="/credit/admin.svg" alt="" class="admin">
+      <span>{{ t('Page') }} <a href="https://www.facebook.com/1459073940633487" target="_blank" rel="noopener">ติดบัฟ AI ขึ้นแรงค์ S+</a> · {{ t('by') }} แอดปลานิล</span>
     </p>
   </section>
 </template>
@@ -105,7 +105,11 @@ button.glass:hover { color: #fff; background: rgb(255 255 255 / 0.14); }
 .copy { transition: opacity 0.25s; }
 .drop-note { position: fixed; inset: calc(20vh + 22rem) 1rem auto; opacity: 0; translate: 0 16px; pointer-events: none; transition: opacity 0.3s, translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
-.credit { position: absolute; inset: auto 1rem 0.75rem; font-size: 0.875rem; text-wrap: balance; text-shadow: 0 0 6px #021226, 0 0 14px #021226; transition: opacity 0.25s; }
+.credit { position: absolute; inset: auto 1rem 0.75rem; display: flex; align-items: center; justify-content: center; font-size: 0.875rem; text-wrap: balance; text-shadow: 0 0 6px #021226, 0 0 14px #021226; transition: opacity 0.25s; }
+.credit img { flex: none; width: 2rem; height: 2rem; border-radius: 50%; }
+.credit img:first-child { position: relative; z-index: 1; margin-right: -0.4rem; } /* the front circle of the two */
+.credit .admin { padding: 0.2rem; background: #fff; }
+.credit span { margin-left: 0.6rem; }
 .credit a { display: inline-block; font-weight: 600; text-decoration: underline; text-underline-offset: 0.25em; }
 
 .sheets { position: absolute; inset: 0; z-index: -1; perspective: 1100px; pointer-events: none; }

@@ -6,7 +6,7 @@
 
 **ลองใช้:** https://docsdiff.vercel.app (มีไฟล์ตัวอย่างให้กดลองสามชุด ไม่ต้องมีไฟล์เอง)
 
-**ทำโดย** แอดปลานิล · ติดตามได้ที่เพจ Facebook [ติดบัฟ AI ขึ้นแรงค์ S+](https://www.facebook.com/1459073940633487)
+**เพจ Facebook** [ติดบัฟ AI ขึ้นแรงค์ S+](https://www.facebook.com/1459073940633487) · โดย แอดปลานิล
 
 **หน้าแรก:** ลากไฟล์สองเวอร์ชันมาวาง แล้วเทียบให้ทันที
 
@@ -94,7 +94,7 @@ Compare two versions of a document and see every edit marked on the real page. W
 
 **Try it:** https://docsdiff.vercel.app (three sets of example files are included)
 
-**Made by** แอดปลานิล · Follow on Facebook: [ติดบัฟ AI ขึ้นแรงค์ S+](https://www.facebook.com/1459073940633487)
+**Facebook page** [ติดบัฟ AI ขึ้นแรงค์ S+](https://www.facebook.com/1459073940633487) · by แอดปลานิล
 
 **Start page:** drop two versions and the comparison starts.
 
